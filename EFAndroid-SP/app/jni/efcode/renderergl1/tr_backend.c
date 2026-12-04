@@ -20,6 +20,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 #include "tr_local.h"
+#include "es_compat.h"
 
 backEndData_t	*backEndData;
 backEndState_t	backEnd;
@@ -1097,6 +1098,8 @@ const void	*RB_SwapBuffers( const void *data ) {
 	}
 
 	RB_CaptureSaveThumb();
+
+	ESC_InvalidateDepthStencil();
 
 	GLimp_LogComment( "***************** RB_SwapBuffers *****************\n\n\n" );
 

@@ -16,5 +16,6 @@ test, one clip plane), which renders through a single ES 3.0 shader program.
 // Needs a current ES 3.x context. Fills every qgl* pointer renderergl1 declares.
 qboolean ESC_Init( void );
 void ESC_Shutdown( void );
+void ESC_InvalidateDepthStencil( void );
 
 #endif

@@ -86,6 +86,18 @@ static struct {
 	GLuint		program;
 	GLint		uMvp, uMv, uClip, uClipOn, uTexMode0, uTexMode1, uAlphaFunc, uAlphaRef;
 	GLuint		vao, vbo, ibo;
+	void		( APIENTRY *invalidateFb )( GLenum, GLsizei, const GLenum * );
+
+	// Persistent streaming buffers: draws append at *Off; the buffer is
+	// orphaned only when full instead of once per draw.
+	GLsizeiptr	vboCap, iboCap;
+	GLintptr	vboOff, iboOff;
+
+	// Last uniform values sent, so unchanged state is not re-uploaded.
+	qboolean	uniValid;
+	float		lastMvp[16], lastMv[16], lastClip[4];
+	int			lastClipOn, lastTm0, lastTm1, lastAlphaFunc;
+	float		lastAlphaRef;
 
 	escStack_t	stackMV, stackProj;
 	escStack_t	*cur;
@@ -361,16 +373,49 @@ static void ESC_UploadUniforms( void )
 {
 	float mvp[16];
 
-	Mat_Mul( esc.stackProj.m[esc.stackProj.depth], esc.stackMV.m[esc.stackMV.depth], mvp );
-	esUseProgram( esc.program );
-	esUniformMatrix4fv( esc.uMvp, 1, GL_FALSE, mvp );
-	esUniformMatrix4fv( esc.uMv, 1, GL_FALSE, esc.stackMV.m[esc.stackMV.depth] );
-	esUniform4f( esc.uClip, esc.clipEye[0], esc.clipEye[1], esc.clipEye[2], esc.clipEye[3] );
-	esUniform1i( esc.uClipOn, esc.clipOn ? 1 : 0 );
-	esUniform1i( esc.uTexMode0, ESC_TexModeValue( 0 ) );
-	esUniform1i( esc.uTexMode1, ESC_TexModeValue( 1 ) );
-	esUniform1i( esc.uAlphaFunc, esc.alphaTest ? (int)( esc.alphaFunc - GL_NEVER ) + 1 : 0 );
-	esUniform1f( esc.uAlphaRef, esc.alphaRef );
+	const float *mv = esc.stackMV.m[esc.stackMV.depth];
+	int clipOn = esc.clipOn ? 1 : 0;
+	int tm0 = ESC_TexModeValue( 0 ), tm1 = ESC_TexModeValue( 1 );
+	int af = esc.alphaTest ? (int)( esc.alphaFunc - GL_NEVER ) + 1 : 0;
+	qboolean all = !esc.uniValid;
+
+	Mat_Mul( esc.stackProj.m[esc.stackProj.depth], mv, mvp );
+	if ( all ) {
+		esUseProgram( esc.program );
+	}
+	if ( all || memcmp( mvp, esc.lastMvp, sizeof( mvp ) ) ) {
+		esUniformMatrix4fv( esc.uMvp, 1, GL_FALSE, mvp );
+		memcpy( esc.lastMvp, mvp, sizeof( mvp ) );
+	}
+	if ( all || memcmp( mv, esc.lastMv, sizeof( esc.lastMv ) ) ) {
+		esUniformMatrix4fv( esc.uMv, 1, GL_FALSE, mv );
+		memcpy( esc.lastMv, mv, sizeof( esc.lastMv ) );
+	}
+	if ( all || memcmp( esc.clipEye, esc.lastClip, sizeof( esc.lastClip ) ) ) {
+		esUniform4f( esc.uClip, esc.clipEye[0], esc.clipEye[1], esc.clipEye[2], esc.clipEye[3] );
+		memcpy( esc.lastClip, esc.clipEye, sizeof( esc.lastClip ) );
+	}
+	if ( all || clipOn != esc.lastClipOn ) {
+		esUniform1i( esc.uClipOn, clipOn );
+		esc.lastClipOn = clipOn;
+	}
+	if ( all || tm0 != esc.lastTm0 ) {
+		esUniform1i( esc.uTexMode0, tm0 );
+		esc.lastTm0 = tm0;
+	}
+	if ( all || tm1 != esc.lastTm1 ) {
+		esUniform1i( esc.uTexMode1, tm1 );
+		esc.lastTm1 = tm1;
+	}
+	if ( all || af != esc.lastAlphaFunc ) {
+		esUniform1i( esc.uAlphaFunc, af );
+		esc.lastAlphaFunc = af;
+	}
+	if ( all || esc.alphaRef != esc.lastAlphaRef ) {
+		esUniform1f( esc.uAlphaRef, esc.alphaRef );
+		esc.lastAlphaRef = esc.alphaRef;
+	}
+	esc.uniValid = qtrue;
 }
 
 static int ESC_ArrayBytes( const escArray_t *a, int vertices )
@@ -427,16 +472,36 @@ static void ESC_Submit( GLenum mode, const escArray_t *pos, const escArray_t *co
 
 	esBindVertexArray( esc.vao );
 	esBindBuffer( GL_ARRAY_BUFFER, esc.vbo );
-	esBufferData( GL_ARRAY_BUFFER, total, NULL, GL_STREAM_DRAW );
+	if ( esc.vboOff + total > esc.vboCap ) {
+		if ( total > esc.vboCap ) {
+			esc.vboCap = total * 2;
+		}
+		esBufferData( GL_ARRAY_BUFFER, esc.vboCap, NULL, GL_STREAM_DRAW );
+		esc.vboOff = 0;
+	}
+	off = esc.vboOff;
+	esc.vboOff += total;
 	off = ESC_StreamArray( ESC_ATTR_POS, pos, vertices, off, NULL );
 	off = ESC_StreamArray( ESC_ATTR_COLOR, col, vertices, off, esc.color );
 	off = ESC_StreamArray( ESC_ATTR_TC0, &tc[0], vertices, off, NULL );
 	off = ESC_StreamArray( ESC_ATTR_TC1, &tc[1], vertices, off, NULL );
 
 	if ( idx ) {
+		GLsizeiptr ibytes = ( (GLsizeiptr)count * ESC_TypeSize( itype ) + 3 ) & ~(GLsizeiptr)3;
+		GLintptr ioff;
+
 		esBindBuffer( GL_ELEMENT_ARRAY_BUFFER, esc.ibo );
-		esBufferData( GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)count * ESC_TypeSize( itype ), idx, GL_STREAM_DRAW );
-		esDrawElements( mode, count, itype, (const void *)0 );
+		if ( esc.iboOff + ibytes > esc.iboCap ) {
+			if ( ibytes > esc.iboCap ) {
+				esc.iboCap = ibytes * 2;
+			}
+			esBufferData( GL_ELEMENT_ARRAY_BUFFER, esc.iboCap, NULL, GL_STREAM_DRAW );
+			esc.iboOff = 0;
+		}
+		ioff = esc.iboOff;
+		esc.iboOff += ibytes;
+		esBufferSubData( GL_ELEMENT_ARRAY_BUFFER, ioff, (GLsizeiptr)count * ESC_TypeSize( itype ), idx );
+		esDrawElements( mode, count, itype, (const void *)ioff );
 	} else {
 		esDrawArrays( mode, 0, count );
 	}
@@ -1024,7 +1089,19 @@ qboolean ESC_Init( void )
 	qglUnlockArraysEXT = esc_UnlockArrays;
 
 	esc.ready = qtrue;
+	esc.invalidateFb = (void ( APIENTRY * )( GLenum, GLsizei, const GLenum * ))SDL_GL_GetProcAddress( "glInvalidateFramebuffer" );
 	return qtrue;
+}
+
+// The default framebuffer's depth/stencil are undefined after the swap, so tell
+// the driver it need not preserve them. Called just before the swap.
+void ESC_InvalidateDepthStencil( void )
+{
+	static const GLenum att[2] = { 0x1801 /* GL_DEPTH */, 0x1802 /* GL_STENCIL */ };
+
+	if ( esc.ready && esc.invalidateFb ) {
+		esc.invalidateFb( GL_FRAMEBUFFER, 2, att );
+	}
 }
 
 void ESC_Shutdown( void )
