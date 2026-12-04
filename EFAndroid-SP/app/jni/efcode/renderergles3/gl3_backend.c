@@ -1090,11 +1090,13 @@ static GLenum GL3_BlendFactor( unsigned int bits )
 	case GLS_DSTBLEND_ONE:
 		return GL_ONE;
 	case GLS_SRCBLEND_DST_COLOR:
-	case GLS_DSTBLEND_SRC_COLOR:
 		return GL_DST_COLOR;
+	case GLS_DSTBLEND_SRC_COLOR:
+		return GL_SRC_COLOR;
 	case GLS_SRCBLEND_ONE_MINUS_DST_COLOR:
-	case GLS_DSTBLEND_ONE_MINUS_SRC_COLOR:
 		return GL_ONE_MINUS_DST_COLOR;
+	case GLS_DSTBLEND_ONE_MINUS_SRC_COLOR:
+		return GL_ONE_MINUS_SRC_COLOR;
 	case GLS_SRCBLEND_SRC_ALPHA:
 	case GLS_DSTBLEND_SRC_ALPHA:
 		return GL_SRC_ALPHA;
@@ -1587,8 +1589,10 @@ static void GL3_CreateGammaProgram( void )
 	GLint status = 0;
 	char log[2048];
 
-	if ( !vs_src || !fs_src )
+	if ( !vs_src || !fs_src ) {
+		ri.Printf( PRINT_WARNING, "GLES3: missing embedded gamma shader\n" );
 		return;
+	}
 
 	vs = GL3_CompileShader( GL_VERTEX_SHADER, vs_src, NULL );
 	fs = GL3_CompileShader( GL_FRAGMENT_SHADER, fs_src, NULL );
@@ -1841,6 +1845,7 @@ void vk_create_image( image_t *image, int width, int height, int mip_levels )
 
 	qglGenTextures( 1, &tex );
 	qglBindTexture( GL_TEXTURE_2D, tex );
+	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, mip_levels - 1 );
 
 	switch ( image->wrapClampMode ) {
 	case VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER:
@@ -1879,8 +1884,6 @@ void vk_create_image( image_t *image, int width, int height, int mip_levels )
 	image->uploadHeight = height;
 	image->handle = (VkImage)(uintptr_t)tex;
 	image->descriptor = GL3_DescriptorFromTexture( tex );
-	(void)mip_levels;
-
 	qglBindTexture( GL_TEXTURE_2D, 0 );
 	gl3_texture_count++;
 }

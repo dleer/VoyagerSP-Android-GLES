@@ -8,8 +8,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-class FogShadersTest(unittest.TestCase):
-    def test_fog_shaders_are_converted_and_embedded(self):
+class EmbeddedShadersTest(unittest.TestCase):
+    def test_fog_and_gamma_shaders_are_converted_and_embedded(self):
         spec = importlib.util.spec_from_file_location(
             "convert_glsl", ROOT / "shaders" / "convert_glsl.py"
         )
@@ -17,7 +17,7 @@ class FogShadersTest(unittest.TestCase):
         spec.loader.exec_module(converter)
         header = (ROOT / "gl3_shaders.h").read_text()
 
-        for name in ("fog.vert", "fog.frag"):
+        for name in ("fog.vert", "fog.frag", "gamma.vert", "gamma.frag"):
             with self.subTest(shader=name):
                 symbol = "gl3_shader_" + name.replace(".", "_")
                 source = (ROOT / "shaders" / name).read_text()

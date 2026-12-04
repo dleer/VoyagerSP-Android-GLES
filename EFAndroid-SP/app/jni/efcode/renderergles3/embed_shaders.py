@@ -29,7 +29,7 @@ def c_escape(text):
 
 
 def main():
-    files = sorted(f for f in os.listdir(SHADER_DIR) if f.endswith(".glsl") or f in ("fog.vert", "fog.frag", "color.vert", "color.frag"))
+    files = sorted(f for f in os.listdir(SHADER_DIR) if f.endswith(".glsl") or f in ("fog.vert", "fog.frag", "color.vert", "color.frag", "gamma.vert", "gamma.frag"))
     parts = ["/*\n"
              " * gl3_shaders.h -- GLES 3.2 shader sources for the renderer_gles3 module.\n"
              " *\n"
