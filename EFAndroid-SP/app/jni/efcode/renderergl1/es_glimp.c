@@ -9,10 +9,6 @@ Fixed-function GL is provided by ESC_Init() (es_compat.c).
 #include <SDL.h>
 #include <string.h>
 
-qboolean	textureFilterAnisotropic = qfalse;
-int			maxAnisotropy = 0;
-float		displayAspect = 0.0f;
-qboolean	haveClampToEdge = qfalse;
 
 static SDL_Window	*es_window = NULL;
 static SDL_GLContext es_context = NULL;
