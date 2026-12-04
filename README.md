@@ -57,21 +57,6 @@ No game data is included. You need your own copy of the retail game
 The manual push target (e.g. over adb) is
 `/sdcard/Android/obb/com.voyager.efsp/baseEF/`.
 
-## Known issues
-
-- A successful APK build does not verify rendering or input. The current renderer runs on
-  the target tablet; other devices, the original Shield gamepad and lifecycle behavior
-  (pause/resume, multi-window) have not been validated.
-- Back up your saves; loads may occasionally fail or restore an inconsistent state. Retail
-  PC saves are not compatible.
-- Minor graphical and audio glitches are present, and character animation is not
-  fully accurate.
-- Some video menu options have no effect: texture compression and texture bits are
-  ignored, and anisotropic filtering and swap interval apply only after a restart.
-  Video changes made during a single-player session are deferred until it ends.
-- There is no MSAA.
-- Please report issues.
-
 ## Build
 
 Builds are done by GitHub Actions; no local Android build environment is assumed.
