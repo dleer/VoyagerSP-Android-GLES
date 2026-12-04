@@ -17,8 +17,8 @@ No game data is included. You need your own copy of the retail game
 
 ## Features
 
-- Vulkan renderer (Quake3e renderervk, adapted to the Elite Force engine) — this is the
-  only renderer; the old OpenGL ES path has been removed.
+- Android defaults to the experimental OpenGL ES 3.2 renderer; Vulkan remains
+  selectable. The GLES backend still needs validation on the Shield Tablet.
 - Native single-player game module (`libefgame` / `libefui`) built from Raven's Elite
   Force SP source for both `armeabi-v7a` and `arm64-v8a`. A width-explicit savegame
   transcoder keeps saves compatible across the 32-bit and 64-bit builds.
@@ -42,8 +42,8 @@ No game data is included. You need your own copy of the retail game
 
 ## Requirements
 
-- Android 7.0+ (API 24) with Vulkan support — the APK declares Vulkan as a required
-  feature.
+- Android 7.0+ (API 24) with OpenGL ES 3.2. Vulkan is optional and is required
+  only when selecting the Vulkan renderer.
 - An ARM device. The APK is universal (`armeabi-v7a` + `arm64-v8a`).
 - Retail Elite Force data: `pak0.pk3` (~541 MB) plus the patch paks `pak1.pk3`–`pak3.pk3`
   from `BaseEF/` of a PC installation, **and** a genuine `efgamex86.dll` from the game's
@@ -64,7 +64,7 @@ The manual push target (e.g. over adb) is
 ## Linux
 
 The same tree builds a native desktop client — one source base, `EF_PLATFORM` selects the
-target at configure time, Vulkan remains the only renderer on both.
+target at configure time. The desktop renderer remains Vulkan.
 
 **Requirements**
 
@@ -120,7 +120,8 @@ This port is over 90% complete, but has yet to be fully play tested. Known issue
 ## Build
 
 Everything needed to build is in this repository (engine, SDL2, the single-player game
-source, and the prebuilt SPIR-V). No game data is required to build — only to run.
+source, and the prebuilt SPIR-V), except for the Android FFmpeg libraries and compiled
+game/UI modules described below. No game data is required to build — only to run.
 
 Prerequisites:
 
@@ -129,25 +130,40 @@ Prerequisites:
 - CMake `3.31.5`
 - JDK 21
 
-Point Gradle at your SDK with a `local.properties` file:
+The manually dispatched **Android ARMv7** GitHub Actions workflow builds the
+32-bit release APK, including FFmpeg and the game/UI modules, and signs it with
+the repository's `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`
+secrets. The key alias is `voyagersp`; the key and keystore use the same
+password. The workflow uploads the signed APK as an artifact. Its build does
+not validate rendering or controls on a device.
+
+For local builds, point Gradle at your SDK with a `local.properties` file:
 
 ```sh
 echo "sdk.dir=/path/to/Android/sdk" > EFAndroid-SP/local.properties
 ```
 
-Build the native game/UI module, copy it into the app, then build the APK:
+The FFmpeg static libraries must first be built for each selected ABI in
+`EFAndroid-SP/app/jni/ffmpeg/lib` (ARMv7) and `lib64` (ARM64). The workflow
+shows the ARMv7 FFmpeg configuration. Configure and build the native game/UI
+modules for each selected ABI, copy them into the app, then build the APK.
+For example, after preparing the ARMv7 FFmpeg libraries:
 
 ```sh
-cmake --build efgame/build64 --target efgame efui      # arm64  (efgame/build for armv7)
-cp efgame/build64/lib*.so EFAndroid-SP/app/libs/arm64-v8a/
+cmake -S efgame -B efgame/build -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+  -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24 -DANDROID_STL=c++_shared
+cmake --build efgame/build --target efgame efui
+mkdir -p EFAndroid-SP/app/libs/armeabi-v7a
+cp efgame/build/libefgame.so efgame/build/libefui.so EFAndroid-SP/app/libs/armeabi-v7a/
 
 cd EFAndroid-SP
-./gradlew :app:assembleDebug    # output: app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:assembleDebug -PtargetArmv7Only=true
 ```
 
-The APK is universal (`armeabi-v7a` + `arm64-v8a`). Engine sources compiled into the APK
-live in `EFAndroid-SP/app/jni/efcode/` (lilium-voyager plus the Android/Vulkan port
-layer); the single-player game/UI module lives in `efgame/`.
+Without `-PtargetArmv7Only=true`, Gradle builds a universal APK and also needs the
+ARM64 dependencies. Engine sources live in `EFAndroid-SP/app/jni/efcode/`; the
+single-player game/UI modules live in `efgame/`.
 
 ### Linux
 

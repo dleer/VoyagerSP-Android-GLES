@@ -3871,9 +3871,12 @@ void CL_InitRef( void ) {
 	// Load the selected renderer module. This happens once per renderer start,
 	// before any UI exists, which is why switching renderers is a next-launch
 	// choice: vid_restart re-enters this function and reloads the same module.
-	// "vulkan" is the compiled default (EF2's EF2_DEFAULT_RENDERER is the same
-	// value); the fallbacks below only rescue a bad latched cvar.
+	// Preserve the desktop default; Android targets the GLES 3.2 renderer.
+#ifdef __ANDROID__
+	cl_renderer = Cvar_Get("cl_renderer", "gles3", CVAR_ARCHIVE | CVAR_LATCH);
+#else
 	cl_renderer = Cvar_Get("cl_renderer", "vulkan", CVAR_ARCHIVE | CVAR_LATCH);
+#endif
 
 	// useSystemLib = qtrue: on Android the module is found by its bare
 	// "librenderer_<name>.so" name (the linker searches the app's native library

@@ -399,6 +399,8 @@ void QGL_GLES3_QueryVersion(void)
 {
 	const char *version;
 
+	qglMajorVersion = qglMinorVersion = 0;
+	qglesMajorVersion = qglesMinorVersion = 0;
 	if (!qglGetString) {
 		return;
 	}

@@ -13,12 +13,16 @@ android {
         versionName "1.3.3"
         externalNativeBuild {
             cmake {
-                arguments "-DANDROID_STL=c++_shared", "-DEF_RENDERER=vulkan"
+                arguments "-DANDROID_STL=c++_shared"
                 // Both ABIs ship a JIT: vm_armv7l.c (armeabi-v7a, SUSE) and
                 // vm_aarch64.c (arm64-v8a, Quake3e-derived). 64-bit devices
                 // prefer the arm64 libs and now run the game VMs at native
                 // speed; armv7 stays in for 32-bit-only legacy devices.
-                abiFilters 'armeabi-v7a', 'arm64-v8a'
+                if (project.findProperty('targetArmv7Only') == 'true') {
+                    abiFilters 'armeabi-v7a'
+                } else {
+                    abiFilters 'armeabi-v7a', 'arm64-v8a'
+                }
             }
         }
     }

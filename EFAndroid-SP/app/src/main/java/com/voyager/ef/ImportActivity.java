@@ -307,7 +307,7 @@ public class ImportActivity extends Activity {
 
         RadioButton vulkan = panel.findViewById(R.id.import_renderer_vulkan);
         RadioButton gles3 = panel.findViewById(R.id.import_renderer_gles3);
-        (RENDERER_GLES3.equalsIgnoreCase(mRendererChoice) ? gles3 : vulkan).setChecked(true);
+        (RENDERER_VULKAN.equalsIgnoreCase(mRendererChoice) ? vulkan : gles3).setChecked(true);
 
         RadioGroup group = panel.findViewById(R.id.import_renderer_group);
         group.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
@@ -323,6 +323,9 @@ public class ImportActivity extends Activity {
             @Override
             public void onClick(View v) {
                 if (allRequiredPresent()) {
+                    if (mRendererChoice == null) {
+                        chooseRenderer(RENDERER_GLES3);
+                    }
                     launchGame();
                 } else {
                     openPicker();

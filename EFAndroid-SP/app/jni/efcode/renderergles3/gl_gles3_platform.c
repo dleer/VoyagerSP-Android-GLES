@@ -176,6 +176,13 @@ qboolean GL3_PlatformInit( glconfig_t *config )
 		QGL_GLES3_QueryVersion();
 		QGL_GLES3_LogDeviceInfo();
 
+		if ( !QGLES_VERSION_ATLEAST( 3, 2 ) ) {
+			ri.Printf( PRINT_WARNING, "GLES3: OpenGL ES 3.2 is required (reported %d.%d)\n",
+				qglesMajorVersion, qglesMinorVersion );
+			GL3_PlatformShutdown( qfalse );
+			return qfalse;
+		}
+
 		if ( missingCore > 0 ) {
 			ri.Printf( PRINT_WARNING, "GLES3: %d required core entry point(s) missing: %s\n",
 				missingCore, QGL_GLES3_CoreMissingList() );
