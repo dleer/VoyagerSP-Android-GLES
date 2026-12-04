@@ -146,7 +146,7 @@ The manually dispatched **Android ARMv7** GitHub Actions workflow builds the
 32-bit release APK, including FFmpeg and the game/UI modules, and signs it with
 the repository's `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`
 secrets. The key alias is `voyagersp`; the key and keystore use the same
-password. The workflow runs `assembleRelease` (non-debuggable, unsigned), then signs with`apksigner` and uploads the signed APK as the `voyagersp-armv7` artifact. Its build does
+password. The workflow runs `assembleRelease` (non-debuggable, unsigned), then signs with `apksigner` and uploads the signed APK as the `voyagersp-armv7` artifact. Its build does
 not validate rendering or controls on a device. A branch build of this workflow
 has completed successfully; other ABIs and configurations need their own checks.
 
