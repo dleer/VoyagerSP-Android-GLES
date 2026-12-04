@@ -195,7 +195,6 @@ com.voyager.efsp.png                    root icon, required by appimagetool
 .DirIcon -> com.voyager.efsp.png
 usr/bin/voyagersp                       the engine (also the importer)
 usr/lib/renderer_vulkan.so              the renderer module, dlopen()ed at CL_InitRef
-usr/lib/renderer_gles3.so               second renderer module (GLES 3; inert, see below)
 usr/lib/libefgame.so                    game + cgame + icarus (+speedrun), dlopen()ed
 usr/lib/libefui.so                      the SP UI module, dlopen()ed
 usr/lib/libSDL2-2.0.so.0                vendored SDL 2.30.9
@@ -210,7 +209,7 @@ usr/share/icons/hicolor/256x256/apps/com.voyager.efsp.png
 usr/share/doc/voyagersp/{LICENSE,CREDITS.md,COPYING-NOTES.txt}
 ```
 
-20 files, ~4 MB. The icon is the tree's own Android launcher icon
+The icon is the tree's own Android launcher icon
 (`EFAndroid-SP/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png`), copied at build
 time — no artwork was generated or captured for this.
 
@@ -221,7 +220,7 @@ time — no artwork was generated or captured for this.
 | `libSDL2-2.0.so.0` | yes | version-controllable, vendored, and the distro SDL varies; the AppImage should not depend on a 2022 SDL |
 | `libavformat` / `libavcodec` / `libswscale` / `libavutil` | yes | the SONAMEs differ across distros (`libavcodec` 58/59/60/61) — linking the host's is not an option |
 | `libefgame.so`, `libefui.so` | yes | the engine `dlopen()`s them by bare name |
-| `renderer_vulkan.so`, `renderer_gles3.so` | yes | the renderer is a loadable module now; the engine `dlopen()`s it by name and is fatal without it |
+| `renderer_vulkan.so` | yes | the desktop renderer is a loadable module; the engine `dlopen()`s it by name |
 | `libvulkan.so.1` | **fallback only** | the loader must match the host's driver stack (see below). Neither the client nor `renderer_vulkan.so` links it any more — the client still calls `SDL_Vulkan_LoadLibrary`, so *SDL* `dlopen`s it at run time |
 | glibc (`libc`, `libm`, `libdl`, `libpthread`, `librt`, `libresolv`, `ld-linux`) | no | always the host's; bundling glibc cannot work |
 | `libstdc++.so.6`, `libgcc_s.so.1` | no | bundling an older libstdc++ shadows the host's for everything that `dlopen()`s into the process, and Mesa's Vulkan drivers are C++. The measured floor (3.4.29) is below every glibc-2.35 distro's. |
@@ -251,11 +250,9 @@ fatal in the engine (`Com_Error: Failed to load renderer`), which is why
 `build-appimage.sh` refuses to package a `Release/` without `renderer_*.so`.
 
 The pipeline stages **every** `renderer_*.so` the build produces, so adding or
-removing a renderer is an engine-side decision, not a packaging one. On this tree
-that is `renderer_vulkan.so` (the shipping backend, `cl_renderer vulkan`) and
-`renderer_gles3.so` — the latter is **inert**: its backend is still being
-written and it reports `renderer_backend_ready() = 0`, so the client never offers
-it. If the engine stops building one of them, the image simply stops carrying it.
+removing a renderer is an engine-side decision, not a packaging one. The Linux
+build currently produces `renderer_vulkan.so`; `renderer_gles3` is built only
+for Android and is not included in the AppImage.
 
 **The GPU driver is the host's, always.** The image contains no `libvulkan_*.so`,
 no ICD JSON, no GL driver. `AppRun` prefers the host's `libvulkan.so.1` (found

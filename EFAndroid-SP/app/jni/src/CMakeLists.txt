@@ -3,8 +3,8 @@ project(efmain C)
 
 # ---------------------------------------------------------------------------
 # Elite Force (lilium-voyager) engine -> libmain.so for Android (SDL2 harness)
-# Single-binary build: interpreted VM (NO_VM_COMPILED), renderervk (Vulkan) statically
-# linked (no USE_RENDERER_DLOPEN; the dead GL renderers were stripped), SDL audio, no curl/ogg/opus/mp3.
+# Client: bytecode VM, SDL input/audio. The OpenGL ES 3.2 renderer is a separate
+# dlopen()ed module defined at the end of this file.
 # ---------------------------------------------------------------------------
 
 set(EF ${CMAKE_CURRENT_SOURCE_DIR}/../efcode)
@@ -63,7 +63,7 @@ set(SERVER_SRC
 file(GLOB BOTLIB_SRC ${EF}/botlib/*.c)
 
 set(SDL_SRC
-  ${EF}/sdl/sdl_input.c ${EF}/sdl/sdl_snd.c ${EF}/sdl/sdl_gamma.c ${EF}/sdl/sdl_glimp.c)
+  ${EF}/sdl/sdl_input.c ${EF}/sdl/sdl_snd.c)
 
 set(SYS_SRC
   ${EF}/sys/con_log.c ${EF}/sys/con_passive.c ${EF}/sys/sys_autoupdater.c ${EF}/sys/sys_unix.c)
@@ -81,33 +81,14 @@ if(NOT EF_PLATFORM STREQUAL "android" AND
   list(APPEND SYS_SRC ${EF}/asm/ftola.c ${EF}/asm/snapvector.c)
 endif()
 
-# ---- renderers: modules selected at runtime by `cl_renderer` ----
+# ---- renderer: OpenGL ES 3.2 module selected at runtime by `cl_renderer` ----
 #
-# The renderer is not part of the client any more. It is a loadable module that
-# CL_InitRef() dlopen()s once, exactly like ioquake3/Quake3e and the author's
-# EF2 port: the engine keeps ioquake3's USE_RENDERER_DLOPEN machinery, and the
-# renderer fills a refexport_t from GetRefAPI() given the engine's refimport_t.
-#
-#   Linux   : Release/renderer_vulkan.so          (beside voyagersp; Sys_LoadDll
-#                                                    resolves it against Sys_BinaryPath)
-#   Android : lib/<abi>/librenderer_vulkan.so     (AGP packages every SHARED target
-#                                                    built from this project)
-#
-# A module cannot link the engine's qcommon, so it compiles the small shared
-# set below plus renderercommon/tr_subs.c (Com_* shims over refimport_t) -- the
-# same organisation as Quake3e/EF2 standalone renderers.
-#
-# EF_STATIC_RENDERER=ON folds the renderer back into the executable (a debug /
-# failsafe build with no dlopen); cl_renderer is then ignored.
-option(EF_STATIC_RENDERER "Link the Vulkan renderer into the client instead of building a module" OFF)
-
+# The renderer is not part of the client. It is a loadable module that
+# CL_InitRef() dlopen()s (ioquake3's USE_RENDERER_DLOPEN machinery): the module
+# fills a refexport_t from GetRefAPI() given the engine's refimport_t. The module
+# target is defined at the end of this file.
 file(GLOB RENDERCOMMON_SRC ${EF}/renderercommon/*.c)
-file(GLOB RENDERER_VK_SRC ${EF}/renderervk/*.c)
-# tr_subs.c is the module shim (own target); shader_data.c (prebuilt SPIR-V) is
-# #included by vk.c and must never be compiled separately.
-list(REMOVE_ITEM RENDERER_VK_SRC
-  ${EF}/renderervk/tr_subs.c
-  ${EF}/renderervk/shaders/spirv/shader_data.c)
+file(GLOB RENDERER_GL1_SRC ${EF}/renderergl1/*.c)
 
 # Shared code every renderer module needs (not reachable through refimport_t).
 # q_shared.c/q_math.c provide the Com_*/Q_* helpers, the math and the string
@@ -120,9 +101,6 @@ if(NOT EF_PLATFORM STREQUAL "android" AND
    CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64|x86_64-.*)$")
   list(APPEND RENDERER_LIB_SRC ${EF}/asm/ftola.c ${EF}/asm/snapvector.c)
 endif()
-
-set(GLSL_SRC "")
-set(EF_USE_VULKAN TRUE)
 
 # ---- bundled libs ----
 file(GLOB ZLIB_SRC ${EF}/zlib/*.c)
@@ -150,7 +128,6 @@ target_compile_definitions(sp_game_bridge PRIVATE NDEBUG)
 set(EF_TARGET_SRC
   ${CLIENT_SRC} ${QCOMMON_SRC} ${SERVER_SRC} ${BOTLIB_SRC}
   ${SDL_SRC} ${SYS_SRC} ${SYS_MAIN}
-  ${GLSL_SRC}
   ${ZLIB_SRC} ${JPEG_SRC} ${LIBMAD_SRC}
   ${CMAKE_CURRENT_SOURCE_DIR}/../sp/sp_integration.c
   # Desktop retail-data importer (Android is a no-op stub: ImportActivity
@@ -158,13 +135,6 @@ set(EF_TARGET_SRC
   # targets always compile the same tree.
   ${CMAKE_CURRENT_SOURCE_DIR}/../sp/data_import.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../sp/bink_ff.c)
-
-if(EF_STATIC_RENDERER)
-  # Failsafe/debug layout: the renderer is part of the client (no module, no
-  # dlopen). renderercommon is needed by renderervk's tr_* sources; tr_subs.c
-  # is NOT (the engine's qcommon supplies those Com_* entry points).
-  list(APPEND EF_TARGET_SRC ${RENDERER_VK_SRC} ${RENDERCOMMON_SRC})
-endif()
 
 if(EF_PLATFORM STREQUAL "android")
   add_library(main SHARED ${EF_TARGET_SRC})
@@ -203,11 +173,8 @@ target_compile_definitions(${EF_TARGET} PRIVATE
   # snd_codec_mp3.c against the vendored libmad (mad.h). FPM_64BIT = portable mode.
   USE_CODEC_MP3 USE_INTERNAL_MP3 FPM_64BIT
   $<$<NOT:$<BOOL:${EF_VM_JIT}>>:NO_VM_COMPILED>
-  $<$<BOOL:${EF_USE_VULKAN}>:USE_VULKAN>
-  $<$<BOOL:${EF_USE_VULKAN}>:USE_VULKAN_API>
-  # The renderer is a dlopen()ed module unless the failsafe static build is
-  # requested: the engine then loads it by cl_renderer and never links it.
-  $<$<NOT:$<BOOL:${EF_STATIC_RENDERER}>>:USE_RENDERER_DLOPEN>
+  # The engine loads the renderer module by cl_renderer and never links it.
+  USE_RENDERER_DLOPEN
   USE_FLEXIBLE_DISPLAY=1
   USE_OPENAL USE_OPENAL_DLOPEN
   PRODUCT_VERSION="1.40"
@@ -257,10 +224,8 @@ if(EF_PLATFORM STREQUAL "android")
 
   target_link_libraries(${EF_TARGET} sp_game_bridge SDL2 ${GLES3_LIB} ${GLES2_LIB} EGL ${LOG_LIB} ${log_lib} ${FFMPEG_LIBS} dl m)
 else()
-  # no link-time Vulkan dependency anywhere: the engine talks to the window via
-  # SDL_Vulkan_* (SDL dlopens the loader itself) and the renderer resolves every
-  # entry point through ri.VK_GetInstanceProcAddr. Only its headers are needed,
-  # and those are vendored in renderercommon/vulkan/.
+  # The renderer module loads OpenGL ES itself (SDL_GL_GetProcAddress), so the
+  # client has no link-time GL dependency.
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(AVCODEC REQUIRED IMPORTED_TARGET
     libavformat libavcodec libswscale libavutil)
@@ -280,139 +245,58 @@ else()
 endif()
 
 # ---------------------------------------------------------------------------
-# Renderer modules
+# Renderer module: OpenGL ES 3.2 (backend name "gles3")
 #
-# Each backend is a loadable module the client selects once, at CL_InitRef(),
-# from `cl_renderer` (default "vulkan"). The module exports GetRefAPI(); the
-# engine hands it the refimport_t and gets the refexport_t back. A module is
-# never linked against the client: it compiles its own qcommon maths and the
-# tr_subs.c Com_* shims, and resolves every Vulkan entry point dynamically.
+# The client dlopen()s the module at CL_InitRef() from `cl_renderer`; it exports
+# GetRefAPI(). The module is the lilium-voyager renderergl1 (fixed-function)
+# front end plus renderergl1/es_compat.c, which emulates the fixed-function
+# calls it makes on top of an OpenGL ES 3.x context, and renderergl1/es_glimp.c
+# (SDL window + context). It never links the client: it compiles its own
+# q_shared/q_math and the tr_subs.c Com_* shims.
 #
-# Names (agreed contract, mirrors EF2's selection path):
-#   Linux   : Release/renderer_vulkan.so
-#   Android : lib/<abi>/librenderer_vulkan.so   ("lib<name>.so" is what the
-#             Android packager accepts and what dlopen()s by bare name)
-# cl_renderer holds the bare backend name ("vulkan"), never the file name.
+#   Linux   : Release/renderer_gles3.so
+#   Android : lib/<abi>/librenderer_gles3.so
+# cl_renderer holds the bare backend name ("gles3"), never the file name.
 # ---------------------------------------------------------------------------
-if(NOT EF_STATIC_RENDERER)
-  add_library(renderer_vulkan SHARED
-    ${RENDERER_VK_SRC}
-    ${RENDERCOMMON_SRC}
-    ${RENDERER_LIB_SRC}
-    ${EF}/qcommon/puff.c      # tr_image_png.c::R_LoadPNG uses the bundled inflate
-    ${JPEG_SRC})              # tr_image_jpg.c links its own jpeg decoder copy
+add_library(renderer_gles3 SHARED
+  ${RENDERER_GL1_SRC}
+  ${RENDERCOMMON_SRC}
+  ${RENDERER_LIB_SRC}
+  ${EF}/qcommon/puff.c      # tr_image_png.c::R_LoadPNG uses the bundled inflate
+  ${JPEG_SRC})              # tr_image_jpg.c links its own jpeg decoder copy
 
-  # renderercommon/qgl.h still pulls SDL_opengl.h (the shared tr_image_*/tr_font
-  # code includes qgl.h for the GL enum compatibility layer), so the module
-  # needs the same SDL headers the client uses.
-  if(EF_PLATFORM STREQUAL "android")
-    target_include_directories(renderer_vulkan PRIVATE
-      ${EF} ${EF}/zlib ${EF}/jpeg-8c
-      ${CMAKE_CURRENT_SOURCE_DIR}/../SDL/include)
-  else()
-    target_include_directories(renderer_vulkan PRIVATE
-      ${EF} ${EF}/zlib ${EF}/jpeg-8c ${SDL2_INCLUDE_DIRS})
-  endif()
-
-  target_compile_definitions(renderer_vulkan PRIVATE
-    ELITEFORCE
-    USE_VULKAN
-    USE_RENDERER_DLOPEN
-    USE_FLEXIBLE_DISPLAY=1
-    USE_LOCAL_HEADERS=1
-    PRODUCT_VERSION="1.40"
-    ARCH_STRING="${EF_ARCH_STRING}")
-
-  # Same hardening as the client: an implicit int declaration of a float- or
-  # pointer-returning helper is a miscompiled read across the whole renderer
-  # (the Q_atof white-fog bug was exactly that), so make it an error here too.
-  target_compile_options(renderer_vulkan PRIVATE
-    -fno-strict-aliasing -fvisibility=hidden
-    -Werror=implicit-function-declaration
-    -O2 -fomit-frame-pointer)
-
-  if(EF_PLATFORM STREQUAL "android")
-    # librenderer_vulkan.so -- AGP packages every SHARED target of this project
-    # into the APK's lib/<abi>/ automatically.
-    set_target_properties(renderer_vulkan PROPERTIES PREFIX "lib")
-    target_link_libraries(renderer_vulkan PRIVATE m)
-  else()
-    # Release/renderer_vulkan.so beside voyagersp. Sys_LoadDll() resolves the
-    # bare file name against Sys_BinaryPath(), so no rpath entry is needed.
-    set_target_properties(renderer_vulkan PROPERTIES
-      PREFIX ""
-      LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/Release)
-    target_link_libraries(renderer_vulkan PRIVATE dl m pthread)
-  endif()
-endif()
-
-# ---------------------------------------------------------------------------
-# renderer_gles3 -- the GLES 3.2 renderer module (Android only)
-#
-# Android is the only target: Linux keeps the Vulkan renderer only, so the
-# desktop Release/ and the AppImage stay single-renderer.
-#
-# The module compiles the SAME renderervk front end as the Vulkan module
-# (BSP/MD3/MDR/IQM loading, shaders, tessellation, EF entity types) plus
-# renderergles3/gl3_backend.c, which implements the front end's backend
-# interface (`vk_*`, Vk_Pipeline_Def) in GLES 3.2 terms, and the ported EF2 GL
-# layer (qgl_gles3 loader + SDL/EGL context). No tr_*.c is forked: the only
-# renderervk changes are two `#ifdef USE_GLES3_BACKEND` seams in tr_init.c
-# (window creation and shutdown), which compile to the Vulkan code otherwise.
-#
-# The module refuses to initialise (GetRefAPI -> NULL) until
-# renderer_backend_ready() returns 1, so a missing/broken GLES backend falls
-# back to Vulkan through the client's reset-then-fatal path.
-# ---------------------------------------------------------------------------
 if(EF_PLATFORM STREQUAL "android")
-
-  # The EF1 front end, unchanged -- minus the Vulkan backend implementation
-  # files (this module provides the backend itself).
-  set(RENDERER_GLES3_SHARED ${RENDERER_VK_SRC})
-  list(REMOVE_ITEM RENDERER_GLES3_SHARED
-    ${EF}/renderervk/vk.c
-    ${EF}/renderervk/vk_vbo.c
-    ${EF}/renderervk/vk_flares.c)
-
-  set(RENDERER_GLES3_SRC
-    ${RENDERER_GLES3_SHARED}
-    ${RENDERCOMMON_SRC}
-    ${RENDERER_LIB_SRC}
-    ${EF}/qcommon/puff.c
-    ${JPEG_SRC}
-    ${EF}/renderergles3/qgl_gles3.c
-    ${EF}/renderergles3/gl_gles3_platform.c
-    ${EF}/renderergles3/gl3_backend.c)
-
-  add_library(renderer_gles3 SHARED ${RENDERER_GLES3_SRC})
-
-  set_target_properties(renderer_gles3 PROPERTIES PREFIX "lib")
-
   target_include_directories(renderer_gles3 PRIVATE
     ${EF} ${EF}/zlib ${EF}/jpeg-8c
     ${CMAKE_CURRENT_SOURCE_DIR}/../SDL/include)
+else()
+  target_include_directories(renderer_gles3 PRIVATE
+    ${EF} ${EF}/zlib ${EF}/jpeg-8c ${SDL2_INCLUDE_DIRS})
+endif()
 
-  # USE_VULKAN is required even though the backend has no Vulkan calls: the
-  # engine compiles refexport_t/refimport_t (renderercommon/tr_public.h) with
-  # USE_VULKAN, which selects the Quake3e Cvar_CheckRange signature and the
-  # VKimp_* window slots. A module built without it would have a different
-  # struct layout than the client that fills it. USE_GLES3_BACKEND selects the
-  # module's own window/context seam inside the shared tr_init.c.
-  target_compile_definitions(renderer_gles3 PRIVATE
-    ELITEFORCE
-    USE_VULKAN
-    USE_RENDERER_DLOPEN
-    USE_GLES3_BACKEND
-    USE_FLEXIBLE_DISPLAY=1
-    USE_LOCAL_HEADERS=1
-    PRODUCT_VERSION="1.40"
-    ARCH_STRING="${EF_ARCH_STRING}")
+target_compile_definitions(renderer_gles3 PRIVATE
+  ELITEFORCE
+  USE_RENDERER_DLOPEN
+  USE_FLEXIBLE_DISPLAY=1
+  USE_LOCAL_HEADERS=1
+  PRODUCT_VERSION="1.40"
+  ARCH_STRING="${EF_ARCH_STRING}")
 
-  target_compile_options(renderer_gles3 PRIVATE
-    -fno-strict-aliasing -fvisibility=hidden
-    -Werror=implicit-function-declaration
-    -O2 -fomit-frame-pointer)
+# An implicit int declaration of a float- or pointer-returning helper
+# miscompiles reads (the Q_atof white-fog bug), so make it an error.
+target_compile_options(renderer_gles3 PRIVATE
+  -fno-strict-aliasing -fvisibility=hidden
+  -Werror=implicit-function-declaration
+  -O2 -fomit-frame-pointer)
 
+if(EF_PLATFORM STREQUAL "android")
+  # AGP packages every SHARED target of this project into lib/<abi>/.
+  set_target_properties(renderer_gles3 PROPERTIES PREFIX "lib")
   target_link_libraries(renderer_gles3 PRIVATE SDL2 m)
-
+else()
+  # Sys_LoadDll() resolves the bare file name against Sys_BinaryPath().
+  set_target_properties(renderer_gles3 PROPERTIES
+    PREFIX ""
+    LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/Release)
+  target_link_libraries(renderer_gles3 PRIVATE SDL2::SDL2 dl m pthread)
 endif()

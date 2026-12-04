@@ -83,7 +83,7 @@ jobs:
           set -euo pipefail
           apk=EFAndroid-SP/app/build/outputs/apk/release/app-release-unsigned.apk
           unzip -Z1 "$apk" > "$RUNNER_TEMP/apk-contents.txt"
-          for lib in libmain.so libSDL2.so librenderer_gles3.so librenderer_vulkan.so libefgame.so libefui.so libc++_shared.so; do
+          for lib in libmain.so libSDL2.so librenderer_gles3.so libefgame.so libefui.so libc++_shared.so; do
             grep -Fx "lib/armeabi-v7a/$lib" "$RUNNER_TEMP/apk-contents.txt"
           done
           if grep '^lib/' "$RUNNER_TEMP/apk-contents.txt" | grep -v '^lib/armeabi-v7a/'; then

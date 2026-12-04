@@ -63,7 +63,6 @@ public class ImportActivity extends Activity {
     private static final String CONFIG_NAME = "efspconfig.cfg";
     private static final String RENDERER_CVAR = "cl_renderer";
     /** The renderer modules this APK ships; the value is what CL_InitRef formats in. */
-    private static final String RENDERER_VULKAN = "vulkan";
     private static final String RENDERER_GLES3 = "gles3";
 
     private File mBaseEFDir;
@@ -305,15 +304,15 @@ public class ImportActivity extends Activity {
         }
         ((TextView) panel.findViewById(R.id.import_body)).setText(msg);
 
-        RadioButton vulkan = panel.findViewById(R.id.import_renderer_vulkan);
+        
         RadioButton gles3 = panel.findViewById(R.id.import_renderer_gles3);
-        (RENDERER_VULKAN.equalsIgnoreCase(mRendererChoice) ? vulkan : gles3).setChecked(true);
+        gles3.setChecked(true);
 
         RadioGroup group = panel.findViewById(R.id.import_renderer_group);
         group.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(RadioGroup g, int id) {
-                chooseRenderer(id == R.id.import_renderer_gles3 ? RENDERER_GLES3 : RENDERER_VULKAN);
+                chooseRenderer(RENDERER_GLES3);
             }
         });
 

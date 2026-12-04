@@ -10,12 +10,6 @@
     <!-- The Android renderer requests an OpenGL ES 3.2 context. -->
     <uses-feature android:glEsVersion="0x00030002" />
 
-    <!-- Vulkan remains available as an optional renderer. -->
-    <uses-feature
-        android:name="android.hardware.vulkan.version"
-        android:version="0x400003"
-        android:required="false" />
-
     <!-- Touchscreen support -->
     <uses-feature
         android:name="android.hardware.touchscreen"

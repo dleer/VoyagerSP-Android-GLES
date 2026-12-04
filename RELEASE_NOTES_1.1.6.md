@@ -1,5 +1,8 @@
 # VoyagerSP-Android v1.1.6
 
+These are historical notes for v1.1.6, not the requirements or renderer status
+of the current source tree. See the [current README](README.md).
+
 Maintenance release for the _Star Trek: Voyager — Elite Force_ single-player Android port.
 
 **Fixes**

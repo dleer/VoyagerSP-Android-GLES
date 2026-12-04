@@ -3,14 +3,14 @@ cmake_minimum_required(VERSION 3.16...3.31)
 project(GAME C CXX)
 
 # ---------------------------------------------------------------------------
-# THE PLATFORM SWITCH — one tree, two targets (Vulkan only on both)
+# THE PLATFORM SWITCH — one tree, two targets (OpenGL ES 3.x renderer on both)
 #
 #   EF_PLATFORM = android  (default under the NDK toolchain) -> libmain.so, into the APK
 #   EF_PLATFORM = linux    (default everywhere else)         -> ./voyagersp, a desktop binary
 #
 # Everything above the substrate is shared and has no fork: the engine in
 # efcode/, the SP bridge in sp/, the game modules in ../../efgame and the
-# Vulkan renderer (renderervk, Quake3e) are compiled verbatim on both targets.
+# OpenGL ES renderer (renderergl1 + es_compat) are compiled verbatim on both targets.
 # Only the substrate changes:
 #
 #   * SDL        — vendored SDL2 (jni/SDL) on Android; the system SDL2 on Linux
@@ -37,7 +37,7 @@ endif()
 
 set(EF_PLATFORM "${EF_PLATFORM}" CACHE STRING "Target platform: android | linux" FORCE)
 set_property(CACHE EF_PLATFORM PROPERTY STRINGS android linux)
-message(STATUS "EF_PLATFORM = ${EF_PLATFORM} (renderer: Vulkan)")
+message(STATUS "EF_PLATFORM = ${EF_PLATFORM} (renderer: OpenGL ES 3.x)")
 
 # Align shared-lib segments to 16 KB so the app is compatible with Android 15+
 # 16 KB page-size devices (NDK 25 defaults to 4 KB). Android-only: on the
@@ -59,7 +59,7 @@ if(EF_PLATFORM STREQUAL "android")
   # Vendored SDL2 sources (2.30.9) — the APK ships it as libSDL2.so.
   add_subdirectory(SDL)
 else()
-  # System SDL2 (>= 2.0.22 for SDL_Vulkan_CreateSurface). No vendored copy is
+  # System SDL2 (>= 2.0.22 for SDL_GL_CONTEXT_PROFILE_ES). No vendored copy is
   # built on Linux: the distro package is the same library, already patched.
   find_package(SDL2 2.0.22 REQUIRED)
   message(STATUS "SDL2 (system): ${SDL2_VERSION}")

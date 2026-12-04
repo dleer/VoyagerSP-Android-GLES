@@ -71,7 +71,7 @@ static int SDLCALL IN_AndroidLifecycleFilter( void *userdata, SDL_Event *e )
 	return 1;   // keep the event queued for the normal handler too
 }
 
-/* Read by CL_IsMinimized (renderervk polls it every frame) so the renderer
+/* Read by CL_IsMinimized (the engine polls it every frame) so the renderer
    sees the background transition immediately, not a frame later. */
 qboolean Sys_AndroidBackgrounded( void )
 {
@@ -2000,7 +2000,7 @@ static void IN_ProcessEvents( void )
 
 #ifdef __ANDROID__
 			// Android lifecycle: when backgrounded (sleep / app switch) the ANativeWindow is
-			// destroyed, so stop rendering (minimized) to avoid touching a dead Vulkan surface.
+			// destroyed, so stop rendering (minimized) to avoid touching a dead EGL surface.
 			// On resume the renderer recreates the surface + swapchain on the next frame.
 			// NOTE: the authoritative handling is the synchronous event FILTER
 			// (IN_AndroidLifecycleFilter) — SDL delivers these events on the
@@ -2214,7 +2214,7 @@ void IN_Frame( void )
 #ifndef __ANDROID__
 	/*
 	 * Desktop fullscreen: r_fullscreen / vid_fullscreen recreate the window
-	 * and the Vulkan swapchain through the same vid_restart path the Video
+	 * and the GL surface through the same vid_restart path the Video
 	 * menu uses (the swapchain extent is fixed when it is created).  Android
 	 * remains fullscreen-only and never reaches this block.
 	 */
@@ -2275,7 +2275,7 @@ void IN_Init( void *windowData )
 
 #ifndef __ANDROID__
 	/* Re-seed the fullscreen tracker after a vid_restart so IN_Frame does not
-	   queue a duplicate restart for a change VKimp_Init already applied. */
+	   queue a duplicate restart for a change GLimp_Init already applied. */
 	in_lastFullscreen = -1;
 #endif
 

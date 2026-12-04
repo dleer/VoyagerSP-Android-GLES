@@ -67,7 +67,7 @@
                     android:buttonTint="#FF6FA8FF"
                     android:minHeight="40dp"
                     android:paddingStart="6dp"
-                    android:text="OpenGL ES 3.2 (default)"
+                    android:text="OpenGL ES 3.2"
                     android:textColor="#FFFFFFFF"
                     android:textSize="16sp"/>
             </RadioGroup>

@@ -452,18 +452,10 @@ typedef struct {
 	float		st[2];
 	float		lightmap[2];
 	vec3_t		normal;
-#ifdef USE_VULKAN
-	color4ub_t	color;       // renderervk accesses .rgba/.u32 (same 4-byte layout)
-#else
 	byte		color[4];
-#endif
 } drawVert_t;
 
-#ifdef USE_VULKAN
-#define drawVert_t_cleared(x) drawVert_t (x) = {{0, 0, 0}, {0, 0}, {0, 0}, {0, 0, 0}, {{0, 0, 0, 0}}}
-#else
 #define drawVert_t_cleared(x) drawVert_t (x) = {{0, 0, 0}, {0, 0}, {0, 0}, {0, 0, 0}, {0, 0, 0, 0}}
-#endif
 
 typedef enum {
 	MST_BAD,

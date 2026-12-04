@@ -147,11 +147,11 @@ static void	*rendererLib = NULL;
 
 // Renderer module file name, built from `cl_renderer`.
 //
-// The cvar holds the bare backend name ("vulkan"); the file name is
+// The cvar holds the bare backend name ("gles3"); the file name is
 // platform-decorated because the two packagers differ:
-//   Linux   : renderer_vulkan.so        -- a plain file in Release/, found by
+//   Linux   : renderer_gles3.so         -- a plain file in Release/, found by
 //                                          Sys_LoadDll via Sys_BinaryPath()
-//   Android : librenderer_vulkan.so     -- an APK native library; Android's
+//   Android : librenderer_gles3.so      -- an APK native library; Android's
 //                                          packager only accepts "lib<name>.so"
 //                                          and dlopen()s it by that bare name
 // There is no arch suffix: an APK is already split per ABI under lib/<abi>/, and
@@ -163,34 +163,6 @@ static void	*rendererLib = NULL;
 #define RENDERER_MODULE_NAME "renderer_"
 #endif
 #define RENDERER_MODULE_EXT DLL_EXT
-
-// Renderer diagnostics that are NOT part of refexport_t. The client drives
-// Mali/PowerVR GPU-device-loss recovery from the renderer's own lost-device
-// flag, so those three entry points are resolved from the module at load time
-// (they are Q_EXPORTed by renderervk). A renderer that does not provide them
-// simply never reports a lost device; the static build calls them directly.
-static qboolean (*renderer_device_lost)( void );
-static void     (*renderer_clear_device_lost)( void );
-static int      (*renderer_device_lost_report)( char *out, int outSize );
-
-static qboolean CL_VK_DeviceLost( void ) {
-	return renderer_device_lost ? renderer_device_lost() : qfalse;
-}
-static void CL_VK_ClearDeviceLost( void ) {
-	if ( renderer_clear_device_lost )
-		renderer_clear_device_lost();
-}
-static int CL_VK_DeviceLostReport( char *out, int outSize ) {
-	return renderer_device_lost_report ? renderer_device_lost_report( out, outSize ) : 0;
-}
-
-#define vk_device_lost()             CL_VK_DeviceLost()
-#define vk_clear_device_lost()       CL_VK_ClearDeviceLost()
-#define vk_device_lost_report(a, b)  CL_VK_DeviceLostReport( (a), (b) )
-#else
-extern qboolean vk_device_lost( void );
-extern void     vk_clear_device_lost( void );
-extern int      vk_device_lost_report( char *out, int outSize );
 #endif
 
 ping_t	cl_pinglist[MAX_PINGREQUESTS];
@@ -3113,153 +3085,11 @@ CL_Frame
 
 ==================
 */
-// Mali/PowerVR GPU-loss recovery. The renderer (renderervk/vk.c) now treats
-// VK_ERROR_DEVICE_LOST as non-fatal at every GPU-sync point: it sets a flag
-// (vk_device_lost()) and skips, instead of the old ri.Error(ERR_FATAL) that
-// hard-crashed (and, via CL_Shutdown re-hitting the dead device, tripped
-// Com_Error's recursive guard into a terminal Sys_Error). Here we act on that
-// flag: a lost VkDevice can never be used again, so destroy it (keeping the SDL
-// window) and build a fresh one, then reload the level so the SP cgame
-// re-registers all its media into the new device. This is why a plain
-// vid_restart is unsafe in SP (stale cgame handles) but this is not -- we reload.
-//
-// The three vk_device_lost* entry points are declared at the top of this file:
-// extern in a static build, resolved from the renderer module with dlopen.
-extern int      SP_IsActive( void );
-void CL_InitRenderer( void ); // defined below; forward-declared for the recovery driver
-
-// A device that loses on the heavy transition load will lose again the moment we
-// reload that same map -- reloading forever is exactly the "stuck constantly
-// reloading" hang seen on weak Bifrost parts (Mali-G52) where USE_UPLOAD_QUEUE
-// cut the storm enough to dodge the fatal crash but not enough to survive the
-// load. So we bound the retries: CL_DEVICE_LOST_MAX_STREAK consecutive recoveries
-// with no healthy run of frames in between means this GPU can't render this
-// content -- give up and drop to the main menu instead of hanging. The streak is
-// cleared in CL_Frame once CL_DEVICE_LOST_HEALTHY_FRAMES real frames render
-// cleanly, so an isolated one-off loss never counts toward the give-up limit.
-#define CL_DEVICE_LOST_MAX_STREAK     3
-#define CL_DEVICE_LOST_HEALTHY_FRAMES 90
-static int cl_deviceLostStreak = 0;
-static int cl_deviceLostHealthy = 0;
-
-// Called from CL_Frame after a frame renders with a live device: count clean
-// frames and, once we've strung enough together, consider the device recovered.
-void CL_NoteHealthyFrame( void ) {
-	if ( cl_deviceLostStreak > 0 && ++cl_deviceLostHealthy >= CL_DEVICE_LOST_HEALTHY_FRAMES ) {
-		cl_deviceLostStreak = 0;
-		cl_deviceLostHealthy = 0;
-	}
-}
-
-// Build the give-up crash log (client context + renderer GPU/memory snapshot) and
-// write it to the game's home dir (the OBB dir on Android, next to qconsole.log and
-// saves) via the engine filesystem. MUST run BEFORE re.Shutdown, while the lost
-// device's bookkeeping is still live. msg receives the on-screen "returning to
-// menu" text with the saved location.
-static void CL_BuildDeviceLostCrashLog( char *msg, int msgSize ) {
-	static char report[4096];
-	const char *fileName = "voyager-gpucrash.txt";
-	int    n;
-
-	n = Com_sprintf( report, sizeof( report ),
-		"VoyagerSP -- GPU device-loss crash log\n"
-		"======================================\n"
-		"map            : %s\n"
-		"gave up after  : %d consecutive device losses (no recovery)\n\n",
-		( cl.mapname[0] ? cl.mapname : "(none)" ),
-		CL_DEVICE_LOST_MAX_STREAK );
-
-	// Renderer appends GPU name, limits, and how full every fixed buffer got --
-	// this is what tells a watchdog timeout apart from a fixed-region OOM.
-	n += vk_device_lost_report( report + n, sizeof( report ) - n );
-
-	n += Com_sprintf( report + n, sizeof( report ) - n,
-		"\nPlease send this file to the developer so the GPU can be supported.\n" );
-
-	// Mirror the whole report to the console/logcat too (adb logcat, tag VoyagerSP).
-	Com_Printf( "%s", report );
-
-	// Write next to qconsole.log/saves in the game home (OBB) dir via the engine FS.
-	FS_WriteFile( fileName, report, n );
-
-	Com_sprintf( msg, msgSize,
-		"The GPU was lost repeatedly on this level, so the game returned to the "
-		"main menu instead of freezing.\n\n"
-		"A crash log was saved to:\n%s/%s/%s",
-		Cvar_VariableString( "fs_homepath" ), FS_GetCurrentGameDir(), fileName );
-}
-
-static void CL_RecoverDeviceLost( void ) {
-	static qboolean recovering = qfalse;
-	char giveUpMsg[MAX_OSPATH + 256];
-	qboolean giveUp;
-
-	if ( recovering ) {
-		return; // the reload below pumps frames; never recurse
-	}
-	recovering = qtrue;
-
-	// A recovery that hasn't yet earned a healthy run counts toward the streak.
-	cl_deviceLostStreak++;
-	cl_deviceLostHealthy = 0;
-	giveUp = ( cl_deviceLostStreak >= CL_DEVICE_LOST_MAX_STREAK );
-
-	Com_Printf( S_COLOR_YELLOW "GPU device lost -- recreating Vulkan device (attempt %d/%d)...\n",
-		cl_deviceLostStreak, CL_DEVICE_LOST_MAX_STREAK );
-
-	// If this is the give-up attempt, gather + save the crash log NOW, before
-	// re.Shutdown wipes the lost device's accounting we want to report on.
-	giveUpMsg[0] = '\0';
-	if ( giveUp ) {
-		CL_BuildDeviceLostCrashLog( giveUpMsg, sizeof( giveUpMsg ) );
-	}
-
-	// Tear down the dead device+instance but keep the window (REF_KEEP_WINDOW ==
-	// qtrue, same code CL_Vid_Restart_f uses). Every wait/submit inside is now
-	// non-fatal on the lost device, so the teardown unwinds cleanly instead of
-	// cascading into a recursive fatal error. We rebuild the device unconditionally
-	// (even when giving up) so the main menu below has a live device to draw on.
-	if ( re.Shutdown ) {
-		re.Shutdown( qtrue );
-	}
-	cls.rendererStarted = qfalse;
-
-	// Recreate: re.BeginRegistration -> R_Init -> vk_initialize (fresh instance,
-	// device, swapchain, pipelines). vk_initialize() clears the device-lost flag.
-	CL_InitRenderer();
-	cls.rendererStarted = qtrue;
-	vk_clear_device_lost();
-
-	// Too many losses with no healthy run in between: reloading the map would just
-	// lose the device again. Bail to the main menu (device rebuilt above so it can
-	// draw) with the saved-log message rather than hang forever.
-	if ( giveUp ) {
-		cl_deviceLostStreak = 0;
-		cl_deviceLostHealthy = 0;
-		recovering = qfalse;
-		Com_Error( ERR_DROP, "%s", giveUpMsg );
-		return; // not reached: ERR_DROP long-jumps back to the main loop
-	}
-
-	// Reload the level so all SP media is re-registered against the new device.
-	// The map-transition autosave-at-level-entry guarantees a recent saves/auto.sav
-	// exactly in the situation that provokes the loss (a heavy transition).
-	if ( SP_IsActive() ) {
-		Cbuf_AddText( "load auto\n" );
-	}
-
-	recovering = qfalse;
-}
+void CL_InitRenderer( void );
 
 void CL_Frame ( int msec ) {
 
 	if ( !com_cl_running->integer ) {
-		return;
-	}
-
-	// Recover a lost GPU device before doing anything that touches the renderer.
-	if ( vk_device_lost() ) {
-		CL_RecoverDeviceLost();
 		return;
 	}
 
@@ -3401,7 +3231,6 @@ void CL_Frame ( int msec ) {
 
 	// A frame just rendered against a live device; count it toward "recovered" so
 	// an isolated device loss doesn't accumulate toward the give-up limit.
-	CL_NoteHealthyFrame();
 
 	cls.framecount++;
 }
@@ -3454,11 +3283,6 @@ void CL_ShutdownRef( void ) {
 		Sys_UnloadLibrary( rendererLib );
 		rendererLib = NULL;
 	}
-	// The module's code is gone: drop the resolved diagnostics so a frame that
-	// still asks for the device-loss flag cannot call unmapped code.
-	renderer_device_lost = NULL;
-	renderer_clear_device_lost = NULL;
-	renderer_device_lost_report = NULL;
 #endif
 }
 
@@ -3604,77 +3428,6 @@ int CL_Ref_CIN_PlayCinematic( const char *arg, int x, int y, int w, int h, int s
 CL_InitRef
 ============
 */
-// --- stubs for renderervk (Vulkan) refimport additions lilium lacks ---
-static void CL_Stub_SetGamma( unsigned char r[256], unsigned char g[256], unsigned char b[256] ) { (void)r;(void)g;(void)b; }
-// NOT a stub anymore: renderervk polls this to skip rendering while the app
-// is backgrounded. Always returning qfalse defeated the Android lifecycle
-// guard — the renderer kept touching a destroyed Vulkan surface on app
-// switch/screen-off (intermittent surface-lost ERR_FATAL).
-#ifdef __ANDROID__
-qboolean Sys_AndroidBackgrounded( void );   // sdl_input.c, set synchronously by the SDL event filter
-#endif
-static qboolean CL_IsMinimized( void ) {
-	cvar_t *m = Cvar_Get( "com_minimized", "0", 0 );
-#ifdef __ANDROID__
-	if ( Sys_AndroidBackgrounded() )
-		return qtrue;
-#endif
-	return ( m && m->integer ) ? qtrue : qfalse;
-}
-static void CL_Stub_CvarSetGroup( cvar_t *var, int group ) { (void)var;(void)group; }
-static int  CL_Stub_CvarCheckGroup( int group ) { (void)group; return 0; }
-static void CL_Stub_CvarResetGroup( int group, qboolean resetModified ) { (void)group;(void)resetModified; }
-static void CL_Stub_InitGamma( glconfig_t *config ) { (void)config; }
-static void CL_Stub_FreeAll( void ) { }
-static void CL_Stub_SetScaling( float factor, int cw, int ch ) { (void)factor;(void)cw;(void)ch; }
-static void CL_Stub_SetClipboardBitmap( const byte *bitmap, int size ) { (void)bitmap;(void)size; }
-static void CL_Stub_SaveJPG( const char *filename, int q, int w, int h, byte *buf, int pad ) { (void)filename;(void)q;(void)w;(void)h;(void)buf;(void)pad; }
-static size_t CL_Stub_SaveJPGToBuffer( byte *b, size_t bs, int q, int w, int h, byte *ib, int pad ) { (void)b;(void)bs;(void)q;(void)w;(void)h;(void)ib;(void)pad; return 0; }
-#ifdef USE_VULKAN
-// translate Quake3e's string-range Cvar_CheckRange to lilium's float-range one.
-//
-// Quake3e allows a NULL bound to mean "unbounded on that side": renderervk
-// registers r_flareCoeff ("0.1", NULL), r_ext_max_anisotropy ("1", NULL),
-// r_device ("-2", NULL), r_renderWidth ("96", NULL) and r_renderHeight
-// ("72", NULL). lilium's Cvar_CheckRange has no concept of an absent bound --
-// Cvar_Validate() clamps unconditionally against var->min and var->max -- so
-// passing 0 for a NULL bound (what this wrapper used to do) made every one of
-// those cvars fail the range check on first registration: r_flareCoeff's
-// default of 150 is > 0, so it was clamped to 0 ("out of range (max 0)"), and
-// the next check (the renderer restart re-registers and re-runs
-// Cvar_CheckRange -> Cvar_Set) then found 0 < its real minimum and pushed it to
-// 0.1 ("out of range (min 0.100000)"). +/-FLT_MAX is the faithful encoding of
-// Quake3e's open-ended bound: no finite value a user can type is clamped, and
-// the only way to reach the warning branch with the sentinel is a non-finite
-// value, which Q_isanumber() rejects for all practical inputs.
-static void CL_VK_CvarCheckRange( cvar_t *cv, const char *minVal, const char *maxVal, int type ) {
-	// type is Quake3e's cvarValidator_t: 0 = CV_NONE, 1 = CV_FLOAT,
-	// 2 = CV_INTEGER, 3 = CV_FSPATH (renderervk/tr_local.h:82).
-	// CV_NONE means "no validation"; encode it as the widest float range
-	// rather than leaving the cvar unvalidated (the engine has no un-validate
-	// call, and no renderervk caller uses it today).
-	Cvar_CheckRange( cv,
-		minVal ? atof( minVal ) : -FLT_MAX,
-		maxVal ? atof( maxVal ) :  FLT_MAX,
-		type == 2 );
-}
-#endif
-#ifdef USE_VULKAN
-void  VKimp_Init( glconfig_t *config );
-void  VKimp_Shutdown( qboolean unloadDLL );
-// The window/surface layer runs in the client; hand it the import table it needs
-// (the client's table is local to CL_InitRef, see sdl_glimp.c's VKimp_SetImports).
-void  VKimp_SetImports( const refimport_t *imp );
-void *VK_GetInstanceProcAddr( VkInstance instance, const char *name );
-qboolean VK_CreateSurface( VkInstance instance, VkSurfaceKHR *surface );
-#endif
-
-// SMP / render-thread support (r_smp), implemented in sdl/sdl_glimp.c
-qboolean GLimp_SpawnRenderThread( void (*function)( void ) );
-void *GLimp_RendererSleep( void );
-void GLimp_FrontEndSleep( void );
-void GLimp_WakeRenderer( void *data );
-void GLimp_ShutdownRenderThread( void );
 
 // ---------------------------------------------------------------------------
 // Renderer module discovery (Phase 2)
@@ -3690,7 +3443,7 @@ void GLimp_ShutdownRenderThread( void );
 // Keep this table in sync with the module targets in src/CMakeLists.txt.
 // ---------------------------------------------------------------------------
 #ifdef USE_RENDERER_DLOPEN
-static const char *const cl_rendererBackends[] = { "vulkan", "gles3", NULL };
+static const char *const cl_rendererBackends[] = { "gles3", NULL };
 
 static void CL_RendererModuleFileName( const char *backend, char *out, size_t outSize ) {
 #ifdef __ANDROID__
@@ -3734,9 +3487,9 @@ static qboolean CL_RendererModuleLoadable( const char *backend ) {
 
 // "Ready" is a different question from "installed". A module may build and load
 // while its backend is still incomplete; it says so by exporting
-// renderer_backend_ready() == 0 (the Vulkan module returns 1). Only ready
+// renderer_backend_ready() == 0. Only ready
 // modules are offered in the UI -- an incomplete one would load, return NULL
-// from GetRefAPI and silently fall back to Vulkan, which is fine for a
+// from GetRefAPI and silently fall back to the default, which is fine for a
 // developer using `setrenderer` but wrong for a menu row.
 static qboolean CL_RendererModuleReady( const char *backend ) {
 	char name[MAX_OSPATH];
@@ -3782,7 +3535,7 @@ static void CL_PublishRendererModules( void ) {
 ============
 CL_SetRenderer_f
 
-`setrenderer <vulkan|gles3>` -- the one write path for the Renderer row and the
+`setrenderer <name>` -- the one write path for the Renderer row and the
 console. Stores the choice for the NEXT start:
   * Cvar_Set() is this engine's forced form (Cvar_Set2 with force=qtrue), which
     bypasses the CVAR_LATCH branch: no latchedString is created, so no menu
@@ -3812,7 +3565,7 @@ static void CL_SetRenderer_f( void ) {
 	if ( !CL_RendererModuleReady( want ) ) {
 		Com_Printf( "NOTE: the %s module is installed but its backend is not ready;\n"
 			"      the game will fall back to \"%s\" at the next start.\n",
-			want, cl_renderer ? cl_renderer->resetString : "vulkan" );
+			want, cl_renderer ? cl_renderer->resetString : "gles3" );
 	}
 
 	if ( !Q_stricmp( Cvar_VariableString( "cl_renderer" ), want ) ) {
@@ -3871,12 +3624,8 @@ void CL_InitRef( void ) {
 	// Load the selected renderer module. This happens once per renderer start,
 	// before any UI exists, which is why switching renderers is a next-launch
 	// choice: vid_restart re-enters this function and reloads the same module.
-	// Preserve the desktop default; Android targets the GLES 3.2 renderer.
-#ifdef __ANDROID__
+
 	cl_renderer = Cvar_Get("cl_renderer", "gles3", CVAR_ARCHIVE | CVAR_LATCH);
-#else
-	cl_renderer = Cvar_Get("cl_renderer", "vulkan", CVAR_ARCHIVE | CVAR_LATCH);
-#endif
 
 	// useSystemLib = qtrue: on Android the module is found by its bare
 	// "librenderer_<name>.so" name (the linker searches the app's native library
@@ -3895,20 +3644,6 @@ void CL_InitRef( void ) {
 			Com_Error( ERR_FATAL, "Failed to load renderer \"%s\"", dllName );
 	}
 
-	// Optional renderer diagnostics (not part of refexport_t): GPU device-loss
-	// recovery is driven from the renderer's own flag. NULL is fine -- a
-	// renderer that does not export them never reports a lost device.
-	renderer_device_lost = (qboolean (*)(void))Sys_LoadFunction( rendererLib, "vk_device_lost" );
-	renderer_clear_device_lost = (void (*)(void))Sys_LoadFunction( rendererLib, "vk_clear_device_lost" );
-	renderer_device_lost_report = (int (*)(char *, int))Sys_LoadFunction( rendererLib, "vk_device_lost_report" );
-
-#else
-	// Static build: the one renderer that was linked in is the only choice.
-	Cvar_Get( "cl_rendererModules", "vulkan", CVAR_ROM );
-	Cvar_Get( "cl_rendererLoaded", "vulkan", CVAR_ROM );
-	// cl_renderer is not registered in a static build (it has no meaning), but
-	// the UI reads it; publish the compiled-in value.
-	Cvar_Get( "cl_renderer", "vulkan", CVAR_ARCHIVE );
 #endif
 
 	ri.Cmd_AddCommand = Cmd_AddCommand;
@@ -3942,11 +3677,7 @@ void CL_InitRef( void ) {
 	ri.Cvar_Get = Cvar_Get;
 	ri.Cvar_Set = Cvar_Set;
 	ri.Cvar_SetValue = Cvar_SetValue;
-#ifdef USE_VULKAN
-	ri.Cvar_CheckRange = CL_VK_CvarCheckRange;
-#else
 	ri.Cvar_CheckRange = Cvar_CheckRange;
-#endif
 	ri.Cvar_SetDescription = Cvar_SetDescription;
 	ri.Cvar_VariableIntegerValue = Cvar_VariableIntegerValue;
 
@@ -3968,40 +3699,6 @@ void CL_InitRef( void ) {
 	ri.Sys_GLimpSafeInit = Sys_GLimpSafeInit;
 	ri.Sys_GLimpInit = Sys_GLimpInit;
 	ri.Sys_LowPhysicalMemory = Sys_LowPhysicalMemory;
-
-	// renderervk (Vulkan) additions
-	ri.GLimp_SetGamma = CL_Stub_SetGamma;
-	ri.FreeAll = CL_Stub_FreeAll;
-	ri.CL_IsMinimized = CL_IsMinimized;
-	ri.Cvar_SetGroup = CL_Stub_CvarSetGroup;
-	ri.Cvar_CheckGroup = CL_Stub_CvarCheckGroup;
-	ri.Cvar_ResetGroup = CL_Stub_CvarResetGroup;
-	ri.Cvar_VariableString = Cvar_VariableString;
-	ri.Cvar_VariableStringBuffer = Cvar_VariableStringBuffer;
-	ri.Com_RealTime = Com_RealTime;
-	ri.GLimp_InitGamma = CL_Stub_InitGamma;
-	ri.CL_SetScaling = CL_Stub_SetScaling;
-	ri.Sys_SetClipboardBitmap = CL_Stub_SetClipboardBitmap;
-	ri.CL_SaveJPG = CL_Stub_SaveJPG;
-	ri.CL_SaveJPGToBuffer = CL_Stub_SaveJPGToBuffer;
-#ifdef USE_VULKAN
-	ri.VKimp_Init = VKimp_Init;
-	ri.VKimp_Shutdown = VKimp_Shutdown;
-	ri.VK_GetInstanceProcAddr = VK_GetInstanceProcAddr;
-	ri.VK_CreateSurface = VK_CreateSurface;
-#endif
-
-	// SMP / render-thread support (r_smp)
-	ri.GLimp_SpawnRenderThread = GLimp_SpawnRenderThread;
-	ri.GLimp_RendererSleep = GLimp_RendererSleep;
-	ri.GLimp_FrontEndSleep = GLimp_FrontEndSleep;
-	ri.GLimp_WakeRenderer = GLimp_WakeRenderer;
-	ri.GLimp_ShutdownRenderThread = GLimp_ShutdownRenderThread;
-
-#ifdef USE_VULKAN
-	// Before the renderer can call ri.VKimp_Init -> the client-side window layer.
-	VKimp_SetImports( &ri );
-#endif
 
 	ret = NULL;
 	for ( ;; ) {
@@ -4034,16 +3731,10 @@ void CL_InitRef( void ) {
 
 		Sys_UnloadLibrary( rendererLib );
 		rendererLib = NULL;
-		renderer_device_lost = NULL;
-		renderer_clear_device_lost = NULL;
-		renderer_device_lost_report = NULL;
 
 		Cvar_ForceReset( "cl_renderer" );
 		if ( !CL_LoadRendererModule( cl_renderer->resetString, dllName, sizeof( dllName ), &GetRefAPI ) )
 			break;	// fatal below
-		renderer_device_lost = (qboolean (*)(void))Sys_LoadFunction( rendererLib, "vk_device_lost" );
-		renderer_clear_device_lost = (void (*)(void))Sys_LoadFunction( rendererLib, "vk_clear_device_lost" );
-		renderer_device_lost_report = (int (*)(char *, int))Sys_LoadFunction( rendererLib, "vk_device_lost_report" );
 #else
 		// Static renderer: there is no other module to fall back to.
 		break;

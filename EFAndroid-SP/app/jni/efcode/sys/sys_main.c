@@ -60,7 +60,7 @@ static char binaryPath[ MAX_OSPATH ] = { 0 };
 static char installPath[ MAX_OSPATH ] = { 0 };
 
 #ifndef __ANDROID__
-/* Resolved by the engine-side retail-data importer before any SDL/Vulkan
+/* Resolved by the engine-side retail-data importer before any SDL/GL
    work happens.  Feeds both fs_basepath and fs_homepath, so the launcher
    does not have to pass +set.  -1 = leave the engine default. */
 static char dataRoot[ MAX_OSPATH ] = { 0 };
@@ -847,8 +847,8 @@ int main( int argc, char **argv )
 #ifndef __ANDROID__
 	/*
 	 * Desktop-only retail-data import stage.  This runs BEFORE any SDL video
-	 * or Vulkan initialisation (Com_Init -> FS_InitFilesystem -> CL_Init ->
-	 * VKimp_Init all happen further down): it validates <root>/baseEF or asks
+	 * or GL initialisation (Com_Init -> FS_InitFilesystem -> CL_Init ->
+	 * GLimp_Init all happen further down): it validates <root>/baseEF or asks
 	 * the user for the retail files, exactly like ImportActivity.java does on
 	 * Android.  It also strips its own flags from argv and resolves the data
 	 * root that feeds fs_basepath AND fs_homepath below.

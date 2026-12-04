@@ -31,11 +31,13 @@ idTech3 lineage, all **GPLv2**:
   VM JIT (`vm_aarch64.c`, `vm_armv7l.c`). <https://github.com/ec-/Quake3e>
 - **VoyagerNX** — faithvoid — the Nintendo Switch port that proved the ARM + console-controls path this
   Android lineage started from. <https://github.com/faithvoid/VoyagerNX>
+- **Provenance Elite Force II** — source of GLES platform and entry-point loader code adapted for
+  the experimental EF1 GLES renderer. <https://github.com/imjustadudegamer/Provenance-Elite-Force-II-decomp-Android-linux>
 
 ## Bundled libraries
 
 - **SDL2** — Sam Lantinga and the SDL contributors (zlib license). <https://libsdl.org>
-- **FFmpeg** — the FFmpeg team (LGPL/GPL) — used for Bink/RoQ cutscene video decoding.
+- **FFmpeg** — the FFmpeg team (LGPL/GPL) — used for Bink cutscene video decoding.
   <https://ffmpeg.org>
 - **libmad** 0.15.1b — Underbit Technologies (GPLv2) — MP3 audio decoding.
 - **zlib** — Jean-loup Gailly and Mark Adler (zlib license).

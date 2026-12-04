@@ -256,11 +256,6 @@ typedef unsigned char 		byte;
 
 typedef enum {qfalse, qtrue}	qboolean;
 
-// 4-byte color, accessible as bytes or a packed word (Quake3e renderervk type).
-#ifndef COLOR4UB_T_DEFINED
-#define COLOR4UB_T_DEFINED
-typedef union { byte rgba[4]; unsigned int u32; } color4ub_t;
-#endif
 
 typedef union {
 	float f;

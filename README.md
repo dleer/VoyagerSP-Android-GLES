@@ -7,7 +7,7 @@ port, and shares its engine base. Inspired by and building on
 The engine base is [lilium-voyager](https://github.com/clover-moe/lilium-voyager) with
 the Vulkan renderer from [Quake3e](https://github.com/ec-/Quake3e); the single-player
 game logic (Raven's officially-released Elite Force SP source) runs as a native module.
-Touch controls, full gamepad support.
+Touch controls and SDL gamepad input are available.
 
 **Its sequel has an Android port too:** *Star Trek: Voyager — Elite Force II* is
 playable on Android via [Provenance EF2](https://github.com/imjustadudegamer/Provenance-Elite-Force-II-decomp-Android-linux).
@@ -18,7 +18,8 @@ No game data is included. You need your own copy of the retail game
 ## Features
 
 - Android defaults to the experimental OpenGL ES 3.2 renderer; Vulkan remains
-  selectable. The GLES backend still needs validation on the Shield Tablet.
+  selectable. See the [renderer architecture](EFAndroid-SP/app/jni/efcode/renderergles3/AUDIT.md)
+  and [device test guide](EFAndroid-SP/app/jni/efcode/renderergles3/LAUNCH-TEST.md).
 - Native single-player game module (`libefgame` / `libefui`) built from Raven's Elite
   Force SP source for both `armeabi-v7a` and `arm64-v8a`. A width-explicit savegame
   transcoder keeps saves compatible across the 32-bit and 64-bit builds.
@@ -34,7 +35,8 @@ No game data is included. You need your own copy of the retail game
 - In-app game-data import: if the game data is missing at launch, the app lets you pick
   your `pak*.pk3` files and a retail `efgamex86.dll` with the system file picker and
   copies them into place. No storage permission needed at any target SDK.
-- 16 KB memory page-size compatible (Android 15+); all native libraries are 16 KB-aligned.
+- Native build targets request 16 KB segment alignment; Android 15+ compatibility
+  also depends on the alignment of every packaged dependency.
 
 ## Screenshot from the first mission
 
@@ -44,7 +46,8 @@ No game data is included. You need your own copy of the retail game
 
 - Android 7.0+ (API 24) with OpenGL ES 3.2. Vulkan is optional and is required
   only when selecting the Vulkan renderer.
-- An ARM device. The APK is universal (`armeabi-v7a` + `arm64-v8a`).
+- An ARM device. The Actions APK targets `armeabi-v7a`; the default Gradle
+  configuration builds both `armeabi-v7a` and `arm64-v8a`.
 - Retail Elite Force data: `pak0.pk3` (~541 MB) plus the patch paks `pak1.pk3`–`pak3.pk3`
   from `BaseEF/` of a PC installation, **and** a genuine `efgamex86.dll` from the game's
   install folder. The DLL is not loaded or executed by this port — it is required only as
@@ -55,8 +58,11 @@ No game data is included. You need your own copy of the retail game
 1. Copy your four `pak*.pk3` files and `efgamex86.dll` onto the phone (anywhere —
    Downloads is fine).
 2. Install the APK and launch it.
-3. When asked, pick the files. They are copied into the game's data directory and the
-   game starts. That's the whole setup; next launches go straight into the game.
+3. When asked, select a renderer and pick the files. They are copied into the game's
+   data directory. Start the game when the files are in place.
+
+On a fresh configuration, GLES is preselected. Existing renderer selections are
+retained.
 
 The manual push target (e.g. over adb) is
 `/sdcard/Android/obb/com.voyager.efsp/baseEF/`.
@@ -106,7 +112,11 @@ the command line.
 ## Known issues
 
 
-This port is over 90% complete, but has yet to be fully play tested. Known issues:
+An earlier GLES build ran on the target tablet but showed severe rendering
+corruption; the renderer changes still need device retesting. The original Shield
+gamepad and lifecycle behavior have not been validated there. A successful APK
+build does not verify rendering or input.
+Known issues and limitations:
 
 - **Save corruption is technically possible and retail PC elite force saves or not compatible - but might be in the future** — back up your saves; loads may occasionally fail
   or restore an inconsistent state. Most save specific isssues have been resolved, however latent bugs might still present themselves.
@@ -115,6 +125,8 @@ This port is over 90% complete, but has yet to be fully play tested. Known issue
 - **Anti-aliasing (MSAA) is disabled on Mali and PowerVR GPUs** as a precaution against a
   graphics-device-lost crash seen on some of those devices. This is a best-effort
   workaround and may not cover every affected device — please report any issues.
+- GLES disables `r_smp`; its static-world VBO cache is not implemented. See the
+  renderer documentation for additional limitations and diagnostics.
 - **REPORT YOUR ISSUES PLEASE!**
 
 ## Build
@@ -135,7 +147,8 @@ The manually dispatched **Android ARMv7** GitHub Actions workflow builds the
 the repository's `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`
 secrets. The key alias is `voyagersp`; the key and keystore use the same
 password. The workflow uploads the signed APK as an artifact. Its build does
-not validate rendering or controls on a device.
+not validate rendering or controls on a device. A branch build of this workflow
+has completed successfully; other ABIs and configurations need their own checks.
 
 For local builds, point Gradle at your SDK with a `local.properties` file:
 
