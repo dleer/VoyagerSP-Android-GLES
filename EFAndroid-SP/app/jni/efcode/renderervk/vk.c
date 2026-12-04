@@ -2634,29 +2634,65 @@ static VkShaderModule vk_bake_specialization( VkPipelineShaderStageCreateInfo *s
 		}
 	}
 
-	// second pass: convert remaining defaults and drop SpecId decorations
+	// second pass: convert remaining defaults, fold OpSpecConstantOp and drop SpecId decorations
 	{
 		uint32_t pos = 5;
+		uint32_t bound = code[3];
+		uint32_t *val = (uint32_t*) calloc( bound + 1, sizeof( uint32_t ) );
+		unsigned char *known = (unsigned char*) calloc( bound + 1, 1 );
+		if ( val == NULL || known == NULL ) {
+			free( val ); free( known ); free( code );
+			return VK_NULL_HANDLE;
+		}
 		while ( pos < words ) {
 			uint32_t op = code[pos] & 0xFFFF;
 			uint32_t wc = code[pos] >> 16;
 			if ( op == 71 && wc >= 4 && code[pos+2] == 1 ) {
 				for ( n = 0; n < wc; n++ )
 					code[pos+n] = 1 << 16; // OpNop
-			} else if ( op == 50 ) {
+			} else if ( op == 50 || op == 43 ) {
+				if ( wc == 4 && code[pos+2] <= bound ) { val[code[pos+2]] = code[pos+3]; known[code[pos+2]] = 1; }
 				code[pos] = (wc << 16) | 43;
-			} else if ( op == 48 ) {
-				code[pos] = (wc << 16) | 41;
-			} else if ( op == 49 ) {
-				code[pos] = (wc << 16) | 42;
+			} else if ( op == 48 || op == 49 || op == 41 || op == 42 ) {
+				if ( code[pos+2] <= bound ) { val[code[pos+2]] = ( op == 48 || op == 41 ) ? 1 : 0; known[code[pos+2]] = 1; }
+				code[pos] = (wc << 16) | ( ( op == 48 || op == 41 ) ? 41 : 42 );
 			} else if ( op == 51 ) {
 				code[pos] = (wc << 16) | 44;
-			} else if ( op == 52 ) { // OpSpecConstantOp cannot be baked here
-				free( code );
-				return VK_NULL_HANDLE;
+			} else if ( op == 52 ) {
+				uint32_t opc = code[pos+3];
+				uint32_t a = 0, b = 0, v;
+				qboolean ok = ( wc >= 6 && code[pos+4] <= bound && known[code[pos+4]] );
+				if ( ok ) {
+					a = val[code[pos+4]];
+					if ( wc >= 7 ) {
+						if ( code[pos+5] <= bound && known[code[pos+5]] ) b = val[code[pos+5]]; else ok = qfalse;
+					}
+				}
+				switch ( opc ) {
+					case 164: v = ( a != 0 ) == ( b != 0 ); break;	// LogicalEqual
+					case 165: v = ( a != 0 ) != ( b != 0 ); break;	// LogicalNotEqual
+					case 166: v = ( a != 0 ) || ( b != 0 ); break;	// LogicalOr
+					case 167: v = ( a != 0 ) && ( b != 0 ); break;	// LogicalAnd
+					case 168: v = ( a == 0 ); break;				// LogicalNot
+					case 170: v = ( a == b ); break;				// IEqual
+					case 171: v = ( a != b ); break;				// INotEqual
+					default: ok = qfalse; v = 0; break;
+				}
+				if ( !ok || code[pos+2] > bound ) {
+					free( val ); free( known ); free( code );
+					return VK_NULL_HANDLE;
+				}
+				val[code[pos+2]] = v;
+				known[code[pos+2]] = 1;
+				// OpConstantTrue/False <type> <id>, remaining words become OpNop
+				code[pos] = (3 << 16) | ( v ? 41 : 42 );
+				for ( n = 3; n < wc; n++ )
+					code[pos+n] = 1 << 16;
 			}
 			pos += wc;
 		}
+		free( val );
+		free( known );
 	}
 
 	desc.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
