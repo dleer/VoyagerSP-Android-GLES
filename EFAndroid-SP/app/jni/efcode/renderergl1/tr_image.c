@@ -1501,7 +1501,7 @@ RE_RegisterSkin
 
 ===============
 */
-qhandle_t RE_RegisterSkin( const char *name ) {
+static qhandle_t R_RegisterSkinSingle( const char *name ) {
 	skinSurface_t parseSurfaces[MAX_SKIN_SURFACES];
 	qhandle_t	hSkin;
 	skin_t		*skin;
@@ -1617,6 +1617,46 @@ qhandle_t RE_RegisterSkin( const char *name ) {
 	return hSkin;
 }
 
+
+/*
+EF facial-viseme extension: "head_Y.skin" may ship variants "head_Y-1.skin".."-8.skin".
+They are registered contiguously after the base skin and the negated base handle is
+returned so cgame enables facial animation (head customSkin = base + viseme).
+*/
+#define MAX_SKIN_EXTENSIONS 8
+qhandle_t RE_RegisterSkin( const char *name ) {
+	qhandle_t	base;
+	size_t		len;
+	int			v;
+	qboolean	haveExt = qfalse;
+	char		stem[MAX_QPATH], vn[MAX_QPATH];
+
+	base = R_RegisterSkinSingle( name );
+	if ( base <= 0 ) {
+		return base;
+	}
+	len = strlen( name );
+	if ( len < 5 || Q_stricmp( name + len - 5, ".skin" ) ) {
+		return base;
+	}
+
+	Q_strncpyz( stem, name, sizeof( stem ) );
+	stem[len - 5] = '\0';
+	for ( v = 1; v <= MAX_SKIN_EXTENSIONS; v++ ) {
+		void *buf = NULL;
+		Com_sprintf( vn, sizeof( vn ), "%s-%d.skin", stem, v );
+		// check existence first so a missing variant does not consume a skin slot
+		ri.FS_ReadFile( vn, &buf );
+		if ( !buf ) {
+			break;
+		}
+		ri.FS_FreeFile( buf );
+		R_RegisterSkinSingle( vn );
+		haveExt = qtrue;
+	}
+
+	return haveExt ? -base : base;
+}
 
 /*
 ===============

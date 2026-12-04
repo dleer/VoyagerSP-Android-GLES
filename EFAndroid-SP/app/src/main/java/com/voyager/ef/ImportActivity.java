@@ -149,7 +149,10 @@ public class ImportActivity extends Activity {
      * recorded. Once both are settled the game starts directly.
      */
     private void firstRunOrLaunch() {
-        if (allRequiredPresent() && rendererAlreadyChosen()) {
+        if (!rendererAlreadyChosen()) {
+            chooseRenderer(RENDERER_GLES3);
+        }
+        if (allRequiredPresent()) {
             launchGame();
             return;
         }
@@ -289,7 +292,7 @@ public class ImportActivity extends Activity {
 
         String msg = (extraLine != null ? extraLine + "\n\n" : "");
         if (dataReady) {
-            msg += "The game data is in place. Pick a renderer and start.";
+            msg += "The game data is in place.";
         } else {
             msg += "Star Trek: Voyager - Elite Force needs the game data from your "
                     + "retail copy of the game:\n\n"
@@ -303,18 +306,6 @@ public class ImportActivity extends Activity {
                     + "Still missing: " + missingList();
         }
         ((TextView) panel.findViewById(R.id.import_body)).setText(msg);
-
-        
-        RadioButton gles3 = panel.findViewById(R.id.import_renderer_gles3);
-        gles3.setChecked(true);
-
-        RadioGroup group = panel.findViewById(R.id.import_renderer_group);
-        group.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(RadioGroup g, int id) {
-                chooseRenderer(RENDERER_GLES3);
-            }
-        });
 
         Button primary = panel.findViewById(R.id.import_select);
         primary.setText(dataReady ? "Start game" : "Select game files");
