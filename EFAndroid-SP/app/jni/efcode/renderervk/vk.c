@@ -2506,6 +2506,34 @@ static void deinit_device_functions( void )
 }
 
 
+typedef struct {
+	VkShaderModule module;
+	const uint8_t *code;
+	int size;
+} vk_spirv_entry_t;
+
+static vk_spirv_entry_t vk_spirv_registry[512];
+static uint32_t vk_spirv_count;
+
+static void vk_register_spirv( VkShaderModule module, const uint8_t *bytes, int count )
+{
+	uint32_t i;
+	for ( i = 0; i < vk_spirv_count; i++ ) {
+		if ( vk_spirv_registry[i].module == module ) {
+			vk_spirv_registry[i].code = bytes;
+			vk_spirv_registry[i].size = count;
+			return;
+		}
+	}
+	if ( vk_spirv_count < ARRAY_LEN( vk_spirv_registry ) ) {
+		vk_spirv_registry[vk_spirv_count].module = module;
+		vk_spirv_registry[vk_spirv_count].code = bytes;
+		vk_spirv_registry[vk_spirv_count].size = count;
+		vk_spirv_count++;
+	}
+}
+
+
 static VkShaderModule SHADER_MODULE(const uint8_t *bytes, const int count) {
 	VkShaderModuleCreateInfo desc;
 	VkShaderModule module;
@@ -2522,6 +2550,128 @@ static VkShaderModule SHADER_MODULE(const uint8_t *bytes, const int count) {
 
 	VK_CHECK(qvkCreateShaderModule(vk.device, &desc, NULL, &module));
 
+	vk_register_spirv( module, bytes, count );
+
+	return module;
+}
+
+
+// The NVIDIA Tegra K1 (361.x) Vulkan driver crashes inside vkCreateGraphicsPipelines
+// when a stage uses specialization constants. To avoid that, the constants are baked
+// into a copy of the SPIR-V (OpSpecConstant* -> OpConstant*) and the stage is created
+// without VkSpecializationInfo.
+static VkShaderModule vk_bake_specialization( VkPipelineShaderStageCreateInfo *stage )
+{
+	const VkSpecializationInfo *info = stage->pSpecializationInfo;
+	const uint32_t *src = NULL;
+	uint32_t *code;
+	uint32_t words, i, n;
+	VkShaderModuleCreateInfo desc;
+	VkShaderModule module;
+
+	if ( info == NULL || info->mapEntryCount == 0 )
+		return VK_NULL_HANDLE;
+
+	for ( i = 0; i < vk_spirv_count; i++ ) {
+		if ( vk_spirv_registry[i].module == stage->module ) {
+			src = (const uint32_t*)vk_spirv_registry[i].code;
+			words = vk_spirv_registry[i].size / 4;
+			break;
+		}
+	}
+	if ( src == NULL || words < 6 || src[0] != 0x07230203 )
+		return VK_NULL_HANDLE;
+
+	code = (uint32_t*) malloc( words * 4 );
+	if ( code == NULL )
+		return VK_NULL_HANDLE;
+	memcpy( code, src, words * 4 );
+
+	// first pass: map result id -> specialization id (OpDecorate target SpecId n)
+	{
+		uint32_t pos = 5;
+		while ( pos < words ) {
+			uint32_t op = code[pos] & 0xFFFF;
+			uint32_t wc = code[pos] >> 16;
+			if ( wc == 0 || pos + wc > words ) {
+				free( code );
+				return VK_NULL_HANDLE;
+			}
+			if ( op == 71 && wc >= 4 && code[pos+2] == 1 ) { // OpDecorate .. SpecId
+				uint32_t target = code[pos+1];
+				uint32_t spec_id = code[pos+3];
+				const unsigned char *data = (const unsigned char*) info->pData;
+				for ( n = 0; n < info->mapEntryCount; n++ ) {
+					const VkSpecializationMapEntry *e = &info->pMapEntries[n];
+					if ( e->constantID == spec_id ) {
+						uint32_t value = 0;
+						uint32_t j;
+						if ( e->size != 4 || e->offset + 4 > info->dataSize ) {
+							free( code );
+							return VK_NULL_HANDLE;
+						}
+						memcpy( &value, data + e->offset, 4 );
+						// second pass over the module to patch the defining instruction
+						for ( j = pos; j < words; ) {
+							uint32_t jop = code[j] & 0xFFFF;
+							uint32_t jwc = code[j] >> 16;
+							if ( jwc == 0 ) break;
+							if ( jop == 50 && jwc == 4 && code[j+2] == target ) { // OpSpecConstant
+								code[j] = (jwc << 16) | 43;
+								code[j+3] = value;
+							} else if ( jop == 48 && code[j+2] == target ) { // OpSpecConstantTrue
+								code[j] = (jwc << 16) | ( value ? 41 : 42 );
+							} else if ( jop == 49 && code[j+2] == target ) { // OpSpecConstantFalse
+								code[j] = (jwc << 16) | ( value ? 41 : 42 );
+							}
+							j += jwc;
+						}
+						break;
+					}
+				}
+			}
+			pos += wc;
+		}
+	}
+
+	// second pass: convert remaining defaults and drop SpecId decorations
+	{
+		uint32_t pos = 5;
+		while ( pos < words ) {
+			uint32_t op = code[pos] & 0xFFFF;
+			uint32_t wc = code[pos] >> 16;
+			if ( op == 71 && wc >= 4 && code[pos+2] == 1 ) {
+				for ( n = 0; n < wc; n++ )
+					code[pos+n] = 1 << 16; // OpNop
+			} else if ( op == 50 ) {
+				code[pos] = (wc << 16) | 43;
+			} else if ( op == 48 ) {
+				code[pos] = (wc << 16) | 41;
+			} else if ( op == 49 ) {
+				code[pos] = (wc << 16) | 42;
+			} else if ( op == 51 ) {
+				code[pos] = (wc << 16) | 44;
+			} else if ( op == 52 ) { // OpSpecConstantOp cannot be baked here
+				free( code );
+				return VK_NULL_HANDLE;
+			}
+			pos += wc;
+		}
+	}
+
+	desc.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+	desc.pNext = NULL;
+	desc.flags = 0;
+	desc.codeSize = words * 4;
+	desc.pCode = code;
+	if ( qvkCreateShaderModule( vk.device, &desc, NULL, &module ) != VK_SUCCESS ) {
+		free( code );
+		return VK_NULL_HANDLE;
+	}
+	free( code );
+
+	stage->module = module;
+	stage->pSpecializationInfo = NULL;
 	return module;
 }
 
@@ -6107,8 +6257,14 @@ void vk_create_post_process_pipeline( int program_index, uint32_t width, uint32_
 	create_info.basePipelineHandle = VK_NULL_HANDLE;
 	create_info.basePipelineIndex = -1;
 
-	ri.Printf( PRINT_ALL, "VKDIAG: creating post-process pipeline %i (%s) spec gamma %.3f dataSize %i\n", program_index, pipeline_name, frag_spec_data.gamma, (int)frag_spec_info.dataSize );
-	VK_CHECK( qvkCreateGraphicsPipelines( vk.device, vk.pipelineCache, 1, &create_info, NULL, pipeline ) );
+	{
+		VkShaderModule baked_vs = vk_bake_specialization( &shader_stages[0] );
+		VkShaderModule baked_fs = vk_bake_specialization( &shader_stages[1] );
+		ri.Printf( PRINT_ALL, "VKDIAG: creating post-process pipeline %i (%s) baked %i/%i\n", program_index, pipeline_name, baked_vs != VK_NULL_HANDLE, baked_fs != VK_NULL_HANDLE );
+		VK_CHECK( qvkCreateGraphicsPipelines( vk.device, vk.pipelineCache, 1, &create_info, NULL, pipeline ) );
+		if ( baked_vs ) qvkDestroyShaderModule( vk.device, baked_vs, NULL );
+		if ( baked_fs ) qvkDestroyShaderModule( vk.device, baked_fs, NULL );
+	}
 	ri.Printf( PRINT_ALL, "VKDIAG: post-process pipeline %i created\n", program_index );
 
 	SET_OBJECT_NAME( *pipeline, pipeline_name, VK_DEBUG_REPORT_OBJECT_TYPE_PIPELINE_EXT );
@@ -6278,7 +6434,13 @@ void vk_create_blur_pipeline( uint32_t index, uint32_t width, uint32_t height, q
 	create_info.basePipelineHandle = VK_NULL_HANDLE;
 	create_info.basePipelineIndex = -1;
 
-	VK_CHECK( qvkCreateGraphicsPipelines( vk.device, vk.pipelineCache, 1, &create_info, NULL, pipeline ) );
+	{
+		VkShaderModule baked_vs = vk_bake_specialization( &shader_stages[0] );
+		VkShaderModule baked_fs = vk_bake_specialization( &shader_stages[1] );
+		VK_CHECK( qvkCreateGraphicsPipelines( vk.device, vk.pipelineCache, 1, &create_info, NULL, pipeline ) );
+		if ( baked_vs ) qvkDestroyShaderModule( vk.device, baked_vs, NULL );
+		if ( baked_fs ) qvkDestroyShaderModule( vk.device, baked_fs, NULL );
+	}
 
 	SET_OBJECT_NAME( *pipeline, va( "%s blur pipeline %i", horizontal_pass ? "horizontal" : "vertical", index/2 + 1 ), VK_DEBUG_REPORT_OBJECT_TYPE_PIPELINE_EXT );
 }
@@ -7299,7 +7461,13 @@ VkPipeline create_pipeline( const Vk_Pipeline_Def *def, renderPass_t renderPassI
 	create_info.basePipelineHandle = VK_NULL_HANDLE;
 	create_info.basePipelineIndex = -1;
 
-	VK_CHECK( qvkCreateGraphicsPipelines( vk.device, vk.pipelineCache, 1, &create_info, NULL, &pipeline ) );
+	{
+		VkShaderModule baked_vs = vk_bake_specialization( &shader_stages[0] );
+		VkShaderModule baked_fs = vk_bake_specialization( &shader_stages[1] );
+		VK_CHECK( qvkCreateGraphicsPipelines( vk.device, vk.pipelineCache, 1, &create_info, NULL, &pipeline ) );
+		if ( baked_vs ) qvkDestroyShaderModule( vk.device, baked_vs, NULL );
+		if ( baked_fs ) qvkDestroyShaderModule( vk.device, baked_fs, NULL );
+	}
 
 	SET_OBJECT_NAME( pipeline, va( "pipeline def#%i, pass#%i", def_index, renderPassIndex ), VK_DEBUG_REPORT_OBJECT_TYPE_PIPELINE_EXT );
 
