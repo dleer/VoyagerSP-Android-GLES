@@ -64,6 +64,8 @@ static void ESC_Load( void **slot, const char *name )
 #define ESC_UNITS 2
 #define ESC_MATRIX_DEPTH 16
 #define ESC_IM_MAX 8192
+#define ESC_VBO_MIN ( 4 * 1024 * 1024 )
+#define ESC_IBO_MIN ( 1024 * 1024 )
 
 enum { ESC_ATTR_POS = 0, ESC_ATTR_COLOR = 1, ESC_ATTR_TC0 = 2, ESC_ATTR_TC1 = 3 };
 
@@ -92,6 +94,7 @@ static struct {
 	// orphaned only when full instead of once per draw.
 	GLsizeiptr	vboCap, iboCap;
 	GLintptr	vboOff, iboOff;
+	qboolean	ring;
 
 	// Last uniform values sent, so unchanged state is not re-uploaded.
 	qboolean	uniValid;
@@ -472,10 +475,8 @@ static void ESC_Submit( GLenum mode, const escArray_t *pos, const escArray_t *co
 
 	esBindVertexArray( esc.vao );
 	esBindBuffer( GL_ARRAY_BUFFER, esc.vbo );
-	if ( esc.vboOff + total > esc.vboCap ) {
-		if ( total > esc.vboCap ) {
-			esc.vboCap = total * 2;
-		}
+	if ( !esc.ring || esc.vboOff + total > esc.vboCap ) {
+		esc.vboCap = esc.ring ? ( total * 2 > ESC_VBO_MIN ? total * 2 : ESC_VBO_MIN ) : total;
 		esBufferData( GL_ARRAY_BUFFER, esc.vboCap, NULL, GL_STREAM_DRAW );
 		esc.vboOff = 0;
 	}
@@ -491,10 +492,8 @@ static void ESC_Submit( GLenum mode, const escArray_t *pos, const escArray_t *co
 		GLintptr ioff;
 
 		esBindBuffer( GL_ELEMENT_ARRAY_BUFFER, esc.ibo );
-		if ( esc.iboOff + ibytes > esc.iboCap ) {
-			if ( ibytes > esc.iboCap ) {
-				esc.iboCap = ibytes * 2;
-			}
+		if ( !esc.ring || esc.iboOff + ibytes > esc.iboCap ) {
+			esc.iboCap = esc.ring ? ( ibytes * 2 > ESC_IBO_MIN ? ibytes * 2 : ESC_IBO_MIN ) : ibytes;
 			esBufferData( GL_ELEMENT_ARRAY_BUFFER, esc.iboCap, NULL, GL_STREAM_DRAW );
 			esc.iboOff = 0;
 		}
@@ -1089,6 +1088,8 @@ qboolean ESC_Init( void )
 	qglUnlockArraysEXT = esc_UnlockArrays;
 
 	esc.ready = qtrue;
+	// Off by default until verified on the device; r_esRing 1 enables ring streaming.
+	esc.ring = ri.Cvar_Get( "r_esRing", "0", CVAR_ARCHIVE | CVAR_LATCH )->integer ? qtrue : qfalse;
 	esc.invalidateFb = (void ( APIENTRY * )( GLenum, GLsizei, const GLenum * ))SDL_GL_GetProcAddress( "glInvalidateFramebuffer" );
 	return qtrue;
 }

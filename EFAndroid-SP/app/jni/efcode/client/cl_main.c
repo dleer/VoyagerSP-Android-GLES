@@ -2034,6 +2034,8 @@ we also have to reload the UI and CGame because the renderer
 doesn't know what graphics to reload
 =================
 */
+static qboolean cl_vidRestartPending;
+
 void CL_Vid_Restart_f( void ) {
 
 	// EF1 SP (Route-b): the SP cgame is the dlopen'd libefgame.so, NOT the engine cgvm, so the renderer
@@ -2043,7 +2045,8 @@ void CL_Vid_Restart_f( void ) {
 	// effect on the next SP map load (Video Apply / Controls Reset-Defaults reach here in-game).
 	{ extern int SP_IsActive(void);
 	  if ( SP_IsActive() && Cvar_VariableIntegerValue("sp_dropHM") ) {
-		Com_Printf("vid_restart deferred: settings saved, applied on next map load (SP game active)\n");
+		Com_Printf("vid_restart deferred: settings saved, applied when the SP game ends\n");
+		cl_vidRestartPending = qtrue;
 		return;
 	  } }
 
@@ -3091,6 +3094,16 @@ void CL_Frame ( int msec ) {
 
 	if ( !com_cl_running->integer ) {
 		return;
+	}
+
+	// A vid_restart requested during an SP game was deferred; run it once the
+	// session has ended so the new video settings take effect.
+	if ( cl_vidRestartPending && clc.state == CA_DISCONNECTED ) {
+		extern int SP_IsActive(void);
+		if ( !SP_IsActive() ) {
+			cl_vidRestartPending = qfalse;
+			CL_Vid_Restart_f();
+		}
 	}
 
 #ifdef USE_CURL
