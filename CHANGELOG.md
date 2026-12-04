@@ -4,7 +4,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Entries describe
 changes. They are not device test results: the project's CI builds the APK but does not
 run it, and performance has not been measured on a device.
 
-## [Unreleased]
+## [1.3.3] - 2026-12-04
 
 ### Added
 - Android 7.0 (API 24), 32-bit `armeabi-v7a` port targeting OpenGL ES 3.x and the
