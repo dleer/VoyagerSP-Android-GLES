@@ -2254,6 +2254,11 @@ void vk_present_frame( void )
 	qglDisable( GL_DEPTH_TEST );
 	qglDisable( GL_BLEND );
 	qglDisable( GL_CULL_FACE );
+	qglDisable( GL_STENCIL_TEST );
+	// The last scene draw may have been depth-only or a stencil pass that left
+	// the colour mask off; the composite draw (unlike a blit) honours it.
+	qglColorMask( GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE );
+	qglBindFramebuffer( GL_FRAMEBUFFER, 0 );
 	{
 		// The window may be smaller than the render target when supersampling
 		// or r_renderScale is in use; the composite covers the drawable.
