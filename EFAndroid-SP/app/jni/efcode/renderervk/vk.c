@@ -6107,7 +6107,9 @@ void vk_create_post_process_pipeline( int program_index, uint32_t width, uint32_
 	create_info.basePipelineHandle = VK_NULL_HANDLE;
 	create_info.basePipelineIndex = -1;
 
+	ri.Printf( PRINT_ALL, "VKDIAG: creating post-process pipeline %i (%s) spec gamma %.3f dataSize %i\n", program_index, pipeline_name, frag_spec_data.gamma, (int)frag_spec_info.dataSize );
 	VK_CHECK( qvkCreateGraphicsPipelines( vk.device, vk.pipelineCache, 1, &create_info, NULL, pipeline ) );
+	ri.Printf( PRINT_ALL, "VKDIAG: post-process pipeline %i created\n", program_index );
 
 	SET_OBJECT_NAME( *pipeline, pipeline_name, VK_DEBUG_REPORT_OBJECT_TYPE_PIPELINE_EXT );
 }

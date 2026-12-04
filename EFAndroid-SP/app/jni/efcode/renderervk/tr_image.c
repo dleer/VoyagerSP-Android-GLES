@@ -1814,6 +1814,7 @@ void R_InitImages( void ) {
 	R_CreateBuiltinImages();
 
 #ifdef USE_VULKAN
+	ri.Printf( PRINT_ALL, "VKDIAG: builtin images done, creating post-process pipelines\n" );
 	vk_update_post_process_pipelines();
 #endif
 }
