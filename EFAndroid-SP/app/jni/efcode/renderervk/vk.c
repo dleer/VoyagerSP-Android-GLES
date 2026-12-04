@@ -5430,6 +5430,11 @@ static void record_buffer_memory_barrier(VkCommandBuffer cb, VkBuffer buffer, Vk
 void vk_create_image( image_t *image, int width, int height, int mip_levels ) {
 
 	VkFormat format = image->internalFormat;
+	static int diag_n;
+	const int diag = diag_n < 6;
+	diag_n++;
+
+	if ( diag ) ri.Printf( PRINT_ALL, "VKDIAG: create_image '%s' %ix%i mips %i fmt %i\n", image->imgName, width, height, mip_levels, (int)format );
 
 	if ( image->handle ) {
 		qvkDestroyImage( vk.device, image->handle, NULL );
@@ -5464,8 +5469,10 @@ void vk_create_image( image_t *image, int width, int height, int mip_levels ) {
 		desc.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
 		VK_CHECK( qvkCreateImage( vk.device, &desc, NULL, &image->handle ) );
+		if ( diag ) ri.Printf( PRINT_ALL, "VKDIAG: image created, binding memory\n" );
 
 		allocate_and_bind_image_memory( image->handle );
+		if ( diag ) ri.Printf( PRINT_ALL, "VKDIAG: image memory bound\n" );
 	}
 
 	// create image view
@@ -5489,6 +5496,7 @@ void vk_create_image( image_t *image, int width, int height, int mip_levels ) {
 		desc.subresourceRange.layerCount = 1;
 
 		VK_CHECK( qvkCreateImageView( vk.device, &desc, NULL, &image->view ) );
+		if ( diag ) ri.Printf( PRINT_ALL, "VKDIAG: image view created\n" );
 	}
 
 	// create associated descriptor set
@@ -5504,7 +5512,9 @@ void vk_create_image( image_t *image, int width, int height, int mip_levels ) {
 		VK_CHECK( qvkAllocateDescriptorSets( vk.device, &desc, &image->descriptor ) );
 	}
 
+	if ( diag ) ri.Printf( PRINT_ALL, "VKDIAG: updating image descriptor\n" );
 	vk_update_descriptor_set( image, mip_levels > 1 ? qtrue : qfalse );
+	if ( diag ) ri.Printf( PRINT_ALL, "VKDIAG: image descriptor updated\n" );
 
 	SET_OBJECT_NAME( image->handle, image->imgName, VK_DEBUG_REPORT_OBJECT_TYPE_IMAGE_EXT );
 	SET_OBJECT_NAME( image->view, image->imgName, VK_DEBUG_REPORT_OBJECT_TYPE_IMAGE_VIEW_EXT );
@@ -5590,6 +5600,11 @@ void vk_upload_image_data( image_t *image, int x, int y, int width, int height, 
 	int num_regions = 0;
 	int buffer_size = 0;
 
+	static int diag_n;
+	const int diag = diag_n < 6;
+	diag_n++;
+
+	if ( diag ) ri.Printf( PRINT_ALL, "VKDIAG: upload '%s' %ix%i mips %i size %i\n", image->imgName, width, height, mipmaps, size );
 	buf = resample_image_data( image->internalFormat, pixels, size, &n /*bpp*/ );
 
 	while (qtrue) {
@@ -5639,6 +5654,7 @@ void vk_upload_image_data( image_t *image, int x, int y, int width, int height, 
 		vk_flush_staging_buffer( qfalse );
 	}
 
+	if ( diag ) ri.Printf( PRINT_ALL, "VKDIAG: upload staging (bytes %i, offset %i, size %i)\n", buffer_size, (int)vk.staging_buffer.offset, (int)vk.staging_buffer.size );
 	if ( vk.staging_buffer.size - vk.staging_buffer.offset < buffer_size ) {
 		// try to flush staging buffer and reset offset
 		vk_flush_staging_buffer( qfalse );
@@ -5653,6 +5669,7 @@ void vk_upload_image_data( image_t *image, int x, int y, int width, int height, 
 		regions[n].bufferOffset += vk.staging_buffer.offset;
 	}
 
+	if ( diag ) ri.Printf( PRINT_ALL, "VKDIAG: upload memcpy\n" );
 	Com_Memcpy( vk.staging_buffer.ptr + vk.staging_buffer.offset, buf, buffer_size );
 
 	if ( vk.staging_buffer.offset == 0 ) {
@@ -5668,6 +5685,7 @@ void vk_upload_image_data( image_t *image, int x, int y, int width, int height, 
 	vk.staging_buffer.offset += buffer_size;
 
 	command_buffer = vk.staging_command_buffer;
+	if ( diag ) ri.Printf( PRINT_ALL, "VKDIAG: upload recording barrier+copy\n" );
 
 	if ( update ) {
 		record_image_layout_transition( command_buffer, image->handle, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, 0 );
@@ -5677,8 +5695,10 @@ void vk_upload_image_data( image_t *image, int x, int y, int width, int height, 
 
 	qvkCmdCopyBufferToImage( command_buffer, vk.staging_buffer.handle, image->handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, num_regions, regions );
 
+	if ( diag ) ri.Printf( PRINT_ALL, "VKDIAG: upload copy recorded\n" );
 	// final transition after upload comleted
 	record_image_layout_transition( command_buffer, image->handle, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0, 0 );
+	if ( diag ) ri.Printf( PRINT_ALL, "VKDIAG: upload done\n" );
 #else
 	if ( vk.staging_buffer.size < buffer_size ) {
 		vk_alloc_staging_buffer( buffer_size );
