@@ -2665,6 +2665,7 @@ static VkSampler vk_find_sampler( const Vk_Sampler_Def *def ) {
 	desc.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
 	desc.unnormalizedCoordinates = VK_FALSE;
 
+	ri.Printf( PRINT_ALL, "VKDIAG: create sampler %i (maxLod %.2f aniso %i)\n", vk.samplers.count, desc.maxLod, (int)desc.anisotropyEnable );
 	VK_CHECK( qvkCreateSampler( vk.device, &desc, NULL, &sampler ) );
 
 	SET_OBJECT_NAME( sampler, va( "image sampler %i", vk.samplers.count ), VK_DEBUG_REPORT_OBJECT_TYPE_SAMPLER_EXT );
@@ -2762,6 +2763,7 @@ void vk_init_descriptors( void )
 	alloc.descriptorSetCount = 1;
 	alloc.pSetLayouts = &vk.set_layout_storage;
 
+	ri.Printf( PRINT_ALL, "VKDIAG: init_descriptors: storage set\n" );
 	VK_CHECK( qvkAllocateDescriptorSets( vk.device, &alloc, &vk.storage.descriptor ) );
 
 	info.buffer = vk.storage.buffer;
@@ -2781,6 +2783,7 @@ void vk_init_descriptors( void )
 
 	qvkUpdateDescriptorSets( vk.device, 1, &desc, 0, NULL );
 
+	ri.Printf( PRINT_ALL, "VKDIAG: init_descriptors: uniform sets\n" );
 	// allocated and update descriptor set
 	for ( i = 0; i < NUM_COMMAND_BUFFERS; i++ )
 	{
@@ -2818,8 +2821,10 @@ void vk_init_descriptors( void )
 		alloc.descriptorSetCount = 1;
 		VK_CHECK( qvkAllocateDescriptorSets( vk.device, &alloc, &vk.screenMap.color_descriptor ) ); // screenmap
 
+		ri.Printf( PRINT_ALL, "VKDIAG: init_descriptors: attachment descriptors\n" );
 		vk_update_attachment_descriptors();
 	}
+	ri.Printf( PRINT_ALL, "VKDIAG: init_descriptors: done\n" );
 }
 
 
