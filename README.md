@@ -17,9 +17,10 @@ No game data is included. You need your own copy of the retail game
 
 ## Features
 
-- Android defaults to the experimental OpenGL ES 3.2 renderer; Vulkan remains
-  selectable. See the [renderer architecture](EFAndroid-SP/app/jni/efcode/renderergles3/AUDIT.md)
-  and [device test guide](EFAndroid-SP/app/jni/efcode/renderergles3/LAUNCH-TEST.md).
+- Android uses a single renderer: the lilium-voyager OpenGL 1 renderer on an OpenGL ES 3.x
+  shim (backend name gles3). Vulkan was removed from the Android build. Details:
+  [ES-PORT.md](EFAndroid-SP/app/jni/efcode/renderergl1/ES-PORT.md). Vsync is on by default
+  (applied after a restart); triple buffering is up to Android's BufferQueue and is unverified.
 - Native single-player game module (`libefgame` / `libefui`) built from Raven's Elite
   Force SP source for both `armeabi-v7a` and `arm64-v8a`. A width-explicit savegame
   transcoder keeps saves compatible across the 32-bit and 64-bit builds.
@@ -44,8 +45,7 @@ No game data is included. You need your own copy of the retail game
 
 ## Requirements
 
-- Android 7.0+ (API 24) with OpenGL ES 3.2. Vulkan is optional and is required
-  only when selecting the Vulkan renderer.
+- Android 7.0+ (API 24) with OpenGL ES 3.x (target: NVIDIA Shield Tablet, see AGENTS.md).
 - An ARM device. The Actions APK targets `armeabi-v7a`; the default Gradle
   configuration builds both `armeabi-v7a` and `arm64-v8a`.
 - Retail Elite Force data: `pak0.pk3` (~541 MB) plus the patch paks `pak1.pk3`–`pak3.pk3`
@@ -146,7 +146,7 @@ The manually dispatched **Android ARMv7** GitHub Actions workflow builds the
 32-bit release APK, including FFmpeg and the game/UI modules, and signs it with
 the repository's `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`
 secrets. The key alias is `voyagersp`; the key and keystore use the same
-password. The workflow uploads the signed APK as an artifact. Its build does
+password. The workflow runs `assembleRelease` (non-debuggable, unsigned), then signs with`apksigner` and uploads the signed APK as the `voyagersp-armv7` artifact. Its build does
 not validate rendering or controls on a device. A branch build of this workflow
 has completed successfully; other ABIs and configurations need their own checks.
 
@@ -171,7 +171,7 @@ mkdir -p EFAndroid-SP/app/libs/armeabi-v7a
 cp efgame/build/libefgame.so efgame/build/libefui.so EFAndroid-SP/app/libs/armeabi-v7a/
 
 cd EFAndroid-SP
-./gradlew :app:assembleDebug -PtargetArmv7Only=true
+./gradlew :app:assembleRelease -PtargetArmv7Only=true   # unsigned; use assembleDebug for local debugging
 ```
 
 Without `-PtargetArmv7Only=true`, Gradle builds a universal APK and also needs the
