@@ -172,7 +172,7 @@ static int				gl3_lighting_bundle;
 
 // --- M5: program binary cache ---------------------------------------------
 #define GL3_PROG_CACHE_MAGIC	0x33454C47u	// "GLE3"
-#define GL3_PROG_CACHE_VERSION	1
+#define GL3_PROG_CACHE_VERSION	2	// Increment when shader sources or permutations change.
 typedef struct {
 	uint32_t	key;			// hash of (shader_type, fog_stage)
 	int			shader_type;
@@ -998,9 +998,6 @@ static gl3_program_t *GL3_GetProgram( const Vk_Pipeline_Def *def )
 	if ( info.color == 1 ) Q_strcat( defines, sizeof( defines ), "#define USE_CLX_IDENT\n" );
 	if ( info.color == 2 ) Q_strcat( defines, sizeof( defines ), "#define USE_FIXED_COLOR\n" );
 	if ( info.color == 3 ) {
-		// The vertex stage has no entity-colour variant: it uses the fixed
-		// colour path, the fragment stage reads ent_color0 from the UBO.
-		Q_strcat( defines, sizeof( defines ), "#define USE_FIXED_COLOR\n" );
 		Q_strcat( defines, sizeof( defines ), "#define USE_ENT_COLOR\n" );
 	}
 	if ( info.cl1 ) Q_strcat( defines, sizeof( defines ), "#define USE_CL1\n" );
@@ -2334,6 +2331,7 @@ void vk_bind_pipeline( uint32_t pipeline )
 
 	if ( pipeline >= vk.pipelines_count ) {
 		ri.Printf( PRINT_WARNING, "GLES3: bind_pipeline out of range %u\n", pipeline );
+		gl3_pipeline = -1;
 		return;
 	}
 
@@ -2341,12 +2339,14 @@ void vk_bind_pipeline( uint32_t pipeline )
 		// Same def as the previous draw: state is already set.
 	}
 
-	gl3_pipeline = (int)pipeline;
 	def = &vk.pipelines[pipeline].def;
 
 	prog = GL3_GetProgram( def );
-	if ( !prog )
+	if ( !prog ) {
+		gl3_pipeline = -1;
 		return;
+	}
+	gl3_pipeline = (int)pipeline;
 
 	qglUseProgram( prog->program );
 	GL3_SetState( def );
@@ -2391,7 +2391,11 @@ void vk_bind_pipeline( uint32_t pipeline )
 
 void vk_bind_geometry( uint32_t flags )
 {
-	gl3_geometry_flags = flags;
+	// A full geometry binding starts a batch; later stages update attributes.
+	if ( ( flags & TESS_XYZ ) && ( flags & ~TESS_XYZ ) )
+		gl3_geometry_flags = flags;
+	else
+		gl3_geometry_flags |= flags;
 }
 
 // Attribute layout mirrors the Vulkan input state: loc0 xyz, loc1 colour0,
@@ -2436,8 +2440,8 @@ static void GL3_BindLightingGeometry( int bundle )
 	qglVertexAttribPointer( 2, 4, GL_FLOAT, GL_FALSE, sizeof( vec4_t ), (const void *)(uintptr_t)offset );
 }
 
-// Tessellation flags -> vertex attribute set. The front end emits exactly the
-// flags below (see tr_shade.c's tess_flags per stage type); a shader permutation
+// Tessellation flags -> vertex attribute set. The front end emits the
+// flags below incrementally (see tr_shade.c's tess_flags); a shader permutation
 // only declares the locations its #ifdefs use, and a pointer for an unused
 // location is harmless. This table is the contract the Vulkan backend's
 // push_bind/push_attr switch encodes:
@@ -2457,7 +2461,8 @@ static void GL3_BindLightingGeometry( int bundle )
 // program. The lighting variant binds 0/1/2 in vk_bind_lighting's order.
 static void GL3_BindTessellation( void )
 {
-	uint32_t flags = gl3_geometry_flags;
+	// Positions are retained by Vulkan between stages and fog index rebinds.
+	uint32_t flags = gl3_geometry_flags | TESS_XYZ;
 	int count = tess.numVertexes;
 	uint32_t total = 0;
 	uint32_t offset = 0;
@@ -2484,7 +2489,7 @@ static void GL3_BindTessellation( void )
 		GLsizeiptr bytes = (GLsizeiptr)count * (elemsize); \
 		qglBufferSubData( GL_ARRAY_BUFFER, (GLintptr)offset, bytes, (const void *)( ptr ) ); \
 		qglEnableVertexAttribArray( loc ); \
-		qglVertexAttribPointer( loc, ( n ), ( type ), GL_FALSE, (GLsizei)( elemsize ), (const void *)(uintptr_t)offset ); \
+		qglVertexAttribPointer( loc, ( n ), ( type ), ( type ) == GL_UNSIGNED_BYTE ? GL_TRUE : GL_FALSE, (GLsizei)( elemsize ), (const void *)(uintptr_t)offset ); \
 		offset = (uint32_t)PAD( offset + (uint32_t)bytes, 4 ); \
 	} while ( 0 )
 
@@ -2502,6 +2507,7 @@ static void GL3_BindTessellation( void )
 
 void vk_bind_index( void )
 {
+	gl3_geometry_flags = 0;
 	vk_bind_index_ext( tess.numIndexes, tess.indexes );
 }
 
@@ -2572,8 +2578,10 @@ void vk_draw_geometry( Vk_Depth_Range depth_range, qboolean indexed )
 	gl3_program_t *prog;
 	const Vk_Pipeline_Def *def;
 
-	if ( !gl3_initialized || gl3_pipeline < 0 || gl3_pipeline >= (int)vk.pipelines_count )
+	if ( !gl3_initialized || gl3_pipeline < 0 || gl3_pipeline >= (int)vk.pipelines_count ) {
+		gl3_lighting = qfalse;
 		return;
+	}
 
 	def = &vk.pipelines[gl3_pipeline].def;
 
@@ -2599,7 +2607,7 @@ void vk_draw_geometry( Vk_Depth_Range depth_range, qboolean indexed )
 	GL3_BindTextureUnit( 1, gl3_cmd.descriptor_set.current[VK_DESC_TEXTURE1] );
 	GL3_BindTextureUnit( 2, gl3_cmd.descriptor_set.current[VK_DESC_TEXTURE2] );
 
-	if ( def->fog_stage ) {
+	if ( def->fog_stage || def->shader_type == TYPE_FOG_ONLY ) {
 		// Deterministic fog source, not a heuristic: the front end records the
 		// fog image in exactly one slot per path --
 		//   TYPE_FOG_ONLY / lighting (FOG_DLIGHT)  -> VK_DESC_FOG_ONLY   (== 1)
@@ -2627,16 +2635,6 @@ void vk_draw_geometry( Vk_Depth_Range depth_range, qboolean indexed )
 	if ( prog->loc_texture1 >= 0 ) qglUniform1i( prog->loc_texture1, 1 );
 	if ( prog->loc_texture2 >= 0 ) qglUniform1i( prog->loc_texture2, 2 );
 	if ( prog->loc_fog_texture >= 0 ) qglUniform1i( prog->loc_fog_texture, 3 );
-
-	if ( def->shader_type == TYPE_FOG_ONLY ) {
-		// Fullscreen quad, no attributes: the converted fog.vert uses
-		// gl_VertexID, so a plain 4-vertex strip is all it needs. GLES has no
-		// default VAO, so a real empty VAO must be current.
-		qglBindVertexArray( gl3_gamma_vao );
-		qglDrawArrays( GL_TRIANGLE_STRIP, 0, 4 );
-		qglBindVertexArray( gl3_vao );
-		return;
-	}
 
 	if ( gl3_first_frame_checked < 60 )
 		GL3_CHECK( "draw: state" );

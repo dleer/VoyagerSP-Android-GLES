@@ -10,6 +10,7 @@ plus the tr_* stage combinations). Run from this directory.
 import os
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.chdir(HERE)
@@ -45,6 +46,7 @@ for fog in ([], ["USE_FOG"]):
     cases.append(("light_vert.glsl", fog))
     cases.append(("light_frag.glsl", fog))
 cases.append(("fog.frag", []))
+cases.append(("fog.vert", []))
 cases.append(("color.vert", []))
 cases.append(("color.frag", []))
 # post-process passes (no permutations)
@@ -61,5 +63,25 @@ for src, defs in cases:
         print("FAIL", src, defs)
         print(r.stdout[-1500:])
 
-print("%d permutations, %d failures" % (len(cases), fail))
+links = 0
+with tempfile.TemporaryDirectory() as tmp:
+    for fog in ([], ["USE_FOG"]):
+        for env in ([], ["USE_ENV"]):
+            defs = ["USE_ENT_COLOR"] + fog + env
+            paths = []
+            for src, suffix in ((VERT, "vert"), (FRAG, "frag")):
+                text = open(src).read()
+                head, body = text.split("\n", 1)
+                path = os.path.join(tmp, "entity." + suffix)
+                with open(path, "w") as out:
+                    out.write(head + "\n" + "".join("#define %s\n" % d for d in defs) + body)
+                paths.append(path)
+            r = subprocess.run(["glslangValidator", "-l"] + paths, capture_output=True, text=True)
+            links += 1
+            if r.returncode != 0:
+                fail += 1
+                print("FAIL entity-color link", defs)
+                print(r.stdout[-1500:])
+
+print("%d permutations, %d linked programs, %d failures" % (len(cases), links, fail))
 sys.exit(1 if fail else 0)

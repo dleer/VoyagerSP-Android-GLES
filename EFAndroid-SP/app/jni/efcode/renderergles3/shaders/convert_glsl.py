@@ -25,7 +25,7 @@ import re
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.normpath(os.path.join(HERE, "..", "..", "renderervk", "shaders"))
 FILES = ["gen_vert.tmpl", "gen_frag.tmpl", "light_vert.tmpl", "light_frag.tmpl",
-         "fog.frag", "color.vert", "color.frag",
+         "fog.vert", "fog.frag", "color.vert", "color.frag",
          # post-process (gamma composite; bloom/blur kept for parity work)
          "gamma.vert", "gamma.frag", "bloom.frag", "blend.frag", "blur.frag"]
 
@@ -76,6 +76,18 @@ def convert(name, text):
     t = re.sub(r'out gl_PerVertex\s*\{[^}]*\};', '', t)
     t = re.sub(r'layout\s*\(depth_less\)\s*out\s+float\s+gl_FragDepth;',
                '// gl_FragDepth is a built-in output in GLSL ES 3.20', t)
+
+    if name == "gen_vert.tmpl":
+        # GLES links same-named uniform blocks across stages; their members
+        # must match the fragment block even when fog is disabled.
+        for i in range(3):
+            t = t.replace("entColor%d" % i, "ent_color%d" % i)
+        t = t.replace("#ifdef USE_FOG\n\t// fog parameters:",
+                      "// fog parameters:", 1)
+        t = t.replace("\tvec4 fogColor;\t\t\t\t// fragment\n#endif\n};",
+                      "\tvec4 fogColor;\t\t\t\t// fragment\n};", 1)
+        t = t.replace("defined (USE_CLX_IDENT) || defined (USE_FIXED_COLOR)",
+                      "defined (USE_CLX_IDENT) || defined (USE_FIXED_COLOR) || defined (USE_ENT_COLOR)")
 
     # GLSL ES 3.20 has no implicit int->float conversion (desktop GLSL does),
     # so the few integer literals the templates use in float expressions need a

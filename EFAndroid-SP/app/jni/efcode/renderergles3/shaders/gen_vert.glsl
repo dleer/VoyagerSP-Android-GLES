@@ -29,21 +29,19 @@ layout(std140, binding = 0) uniform UBO {
 	// light/env parameters:
 	vec4 eyePos;				// vertex
 #ifdef USE_ENT_COLOR
-	vec4 entColor0;				// fragment: ent.color[0]
-	vec4 entColor1;				// fragment: ent.color[1]
-	vec4 entColor2;				// fragment: ent.color[2]
+	vec4 ent_color0;				// fragment: ent.color[0]
+	vec4 ent_color1;				// fragment: ent.color[1]
+	vec4 ent_color2;				// fragment: ent.color[2]
 #else
 	vec4 lightPos;				// vertex: light origin
 	vec4 lightColor;			// fragment: rgb + 1/(r*r)
 	vec4 lightVector;			// fragment: linear dynamic light
 #endif
-#ifdef USE_FOG
-	// fog parameters:
+// fog parameters:
 	vec4 fogDistanceVector;		// vertex
 	vec4 fogDepthVector;		// vertex
 	vec4 fogEyeT;				// vertex
 	vec4 fogColor;				// fragment
-#endif
 };
 #endif
 
@@ -64,7 +62,7 @@ layout(location = 4) in vec2 in_tex_coord2;
 layout(location = 5) in vec3 in_normal;
 #endif
 
-#if defined (USE_CLX_IDENT) || defined (USE_FIXED_COLOR)
+#if defined (USE_CLX_IDENT) || defined (USE_FIXED_COLOR) || defined (USE_ENT_COLOR)
 // use either 1.0 or fixed (rgb+a) color from spec.constants
 #else
 layout(location = 1) in vec4 in_color0;
@@ -102,7 +100,7 @@ void main() {
 	gl_Position = mvp * vec4(in_position, 1.0);
 
 
-#if defined (USE_CLX_IDENT) || defined (USE_FIXED_COLOR)
+#if defined (USE_CLX_IDENT) || defined (USE_FIXED_COLOR) || defined (USE_ENT_COLOR)
 	// use either 1.0 or fixed (rgb+a) color from spec.constants
 #else
 	frag_color0 = in_color0;
