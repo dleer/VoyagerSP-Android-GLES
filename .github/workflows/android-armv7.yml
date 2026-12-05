@@ -2,6 +2,11 @@ name: Android ARMv7
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Create a GitHub release with this tag (e.g. v1.4.0). Leave empty to only build. Must be run from main.'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -100,6 +105,23 @@ jobs:
             exit 1
           fi
 
+      - name: Verify CPU tuning of the native libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          readelf="$ANDROID_HOME/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          apk=EFAndroid-SP/app/build/outputs/apk/release/app-release-unsigned.apk
+          mkdir "$RUNNER_TEMP/libs-check"
+          unzip -q "$apk" 'lib/armeabi-v7a/*' -d "$RUNNER_TEMP/libs-check"
+          for lib in libmain.so librenderer_gles3.so libefgame.so libefui.so; do
+            attrs="$("$readelf" -A "$RUNNER_TEMP/libs-check/lib/armeabi-v7a/$lib")"
+            echo "== $lib"; echo "$attrs" | grep -E 'CPU_name|Advanced_SIMD_arch|FP_arch' || true
+            echo "$attrs" | grep -q 'Advanced_SIMD_arch: NEONv1' || { echo "$lib has no NEON build attribute" >&2; exit 1; }
+            if [ "${{ matrix.tune }}" = k1 ]; then
+              echo "$attrs" | grep -q 'CPU_name: Cortex-A15' || { echo "$lib is not tuned for Cortex-A15" >&2; exit 1; }
+            fi
+          done
+
       - name: Sign release APK
         shell: bash
         env:
@@ -125,3 +147,39 @@ jobs:
           name: voyagersp-armv7-${{ matrix.tune }}
           path: ${{ runner.temp }}/voyagersp-armv7-${{ matrix.tune }}.apk
           if-no-files-found: error
+
+  release:
+    name: release
+    needs: build
+    if: ${{ inputs.release_tag != '' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Create release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          mkdir "$RUNNER_TEMP/apks"
+          gh run download "$GITHUB_RUN_ID" --pattern 'voyagersp-armv7-*' --dir "$RUNNER_TEMP/apks"
+          cp "$RUNNER_TEMP/apks/voyagersp-armv7-k1/voyagersp-armv7-k1.apk" "$RUNNER_TEMP/VoyagerSP-$version-armv7-k1.apk"
+          cp "$RUNNER_TEMP/apks/voyagersp-armv7-generic/voyagersp-armv7-generic.apk" "$RUNNER_TEMP/VoyagerSP-$version-armv7-generic.apk"
+          # Release notes: the matching CHANGELOG section plus install notes.
+          awk -v v="$version" '$0 ~ "^## \\["v"\\]" {on=1; next} on && /^## \[/ {exit} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          cat >> "$RUNNER_TEMP/notes.md" <<'EOF'
+
+          ### Which APK
+          - `armv7-k1`: tuned for the NVIDIA Shield Tablet (Tegra K1, Cortex-A15).
+          - `armv7-generic`: NEON/VFPv4 baseline for newer 32-bit-capable cores. Neither runs on cores without NEON.
+
+          Both are 32-bit, signed with the same key (they update each other in place), and not tested by CI on a device.
+          EOF
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "VoyagerSP $version" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            "$RUNNER_TEMP/VoyagerSP-$version-armv7-k1.apk" "$RUNNER_TEMP/VoyagerSP-$version-armv7-generic.apk"
