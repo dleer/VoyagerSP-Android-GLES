@@ -23,6 +23,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #define __TR_PUBLIC_H
 
 #include "tr_types.h"
+#include "../qcommon/perflog.h"
 
 #ifdef USE_FLEXIBLE_DISPLAY
 #define	REF_API_VERSION		9
@@ -114,6 +115,9 @@ typedef struct {
 	// EFSP savegame thumbnail: arm a capture for the next frame, then fetch the 256x256 RGBA result
 	void	(*RequestSaveThumb)( void );
 	qboolean (*GetSaveThumb)( byte *dst );
+
+	// perflog: fetch and clear the renderer's instrumentation counters
+	void	(*GetPerfStats)( perfRenderStats_t *out );
 } refexport_t;
 
 //

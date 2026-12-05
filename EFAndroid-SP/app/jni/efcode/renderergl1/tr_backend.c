@@ -945,6 +945,7 @@ const void	*RB_DrawBuffer( const void *data ) {
 
 	cmd = (const drawBufferCommand_t *)data;
 
+	TRPerf_GpuBegin();
 	qglDrawBuffer( cmd->buffer );
 
 	// clear screen for debugging
@@ -1103,7 +1104,13 @@ const void	*RB_SwapBuffers( const void *data ) {
 
 	GLimp_LogComment( "***************** RB_SwapBuffers *****************\n\n\n" );
 
-	GLimp_EndFrame();
+	TRPerf_GpuEnd();
+	{
+		long long swapT0 = Perf_Micros();
+
+		GLimp_EndFrame();
+		trPerf.swapUs += (int)( Perf_Micros() - swapT0 );
+	}
 
 	backEnd.projection2D = qfalse;
 
@@ -1117,6 +1124,7 @@ RB_ExecuteRenderCommands
 */
 void RB_ExecuteRenderCommands( const void *data ) {
 	int		t1, t2;
+	long long perfT0 = Perf_Micros();
 
 	t1 = ri.Milliseconds ();
 
@@ -1156,6 +1164,7 @@ void RB_ExecuteRenderCommands( const void *data ) {
 			// stop rendering
 			t2 = ri.Milliseconds ();
 			backEnd.pc.msec = t2 - t1;
+			trPerf.backUs += (int)( Perf_Micros() - perfT0 );
 			return;
 		}
 	}

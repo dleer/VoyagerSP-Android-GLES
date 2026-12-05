@@ -3117,7 +3117,9 @@ void CL_Frame ( int msec ) {
 			cls.frametime = msec;
 			cls.realtime += cls.frametime;
 			SCR_UpdateScreen();
+			Perf_Begin( PERF_SOUND );
 			S_Update();
+			Perf_End( PERF_SOUND );
 			Con_RunConsole();
 			cls.framecount++;
 			return;
@@ -3227,7 +3229,9 @@ void CL_Frame ( int msec ) {
 	SCR_UpdateScreen();
 
 	// update audio
+	Perf_Begin( PERF_SOUND );
 	S_Update();
+	Perf_End( PERF_SOUND );
 
 #ifdef USE_VOIP
 	CL_CaptureVoip();
@@ -5344,4 +5348,19 @@ qboolean CL_CDKeyValidate( const char *key, const char *checksum ) {
 
 	return qfalse;
 #endif
+}
+
+
+/*
+=================
+CL_GetRenderPerfStats
+
+Fetches (and clears) the renderer's per-frame instrumentation counters for
+the perflog (qcommon/perflog.c).
+=================
+*/
+void CL_GetRenderPerfStats( perfRenderStats_t *out ) {
+	if ( re.GetPerfStats ) {
+		re.GetPerfStats( out );
+	}
 }

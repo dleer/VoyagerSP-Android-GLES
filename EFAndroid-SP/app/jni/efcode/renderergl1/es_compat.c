@@ -3,6 +3,7 @@ OpenGL ES 3.2 compatibility layer for the fixed-function renderergl1 front end.
 See es_compat.h.
 */
 #include "es_compat.h"
+#include "tr_perf.h"
 
 #include <SDL.h>
 #include <string.h>
@@ -451,7 +452,7 @@ static GLintptr ESC_StreamArray( int loc, const escArray_t *a, int vertices, GLi
 
 // vertices = number of vertices to stream from the array bases (max index + 1).
 // idx == NULL draws vertices [0, count) with glDrawArrays.
-static void ESC_Submit( GLenum mode, const escArray_t *pos, const escArray_t *col, const escArray_t *tc,
+static void ESC_SubmitImpl( GLenum mode, const escArray_t *pos, const escArray_t *col, const escArray_t *tc,
 	int vertices, GLsizei count, GLenum itype, const void *idx )
 {
 	GLintptr total = 0, off = 0;
@@ -470,6 +471,8 @@ static void ESC_Submit( GLenum mode, const escArray_t *pos, const escArray_t *co
 			total += ( ESC_ArrayBytes( &tc[u], vertices ) + 3 ) & ~3;
 		}
 	}
+
+	trPerf.uploadBytes += (int)total;
 
 	ESC_UploadUniforms();
 
@@ -499,10 +502,27 @@ static void ESC_Submit( GLenum mode, const escArray_t *pos, const escArray_t *co
 		}
 		ioff = esc.iboOff;
 		esc.iboOff += ibytes;
+		trPerf.uploadBytes += (int)ibytes;
 		esBufferSubData( GL_ELEMENT_ARRAY_BUFFER, ioff, (GLsizeiptr)count * ESC_TypeSize( itype ), idx );
 		esDrawElements( mode, count, itype, (const void *)ioff );
 	} else {
 		esDrawArrays( mode, 0, count );
+	}
+}
+
+static void ESC_Submit( GLenum mode, const escArray_t *pos, const escArray_t *col, const escArray_t *tc,
+	int vertices, GLsizei count, GLenum itype, const void *idx )
+{
+	trPerf.draws++;
+	trPerf.verts += vertices;
+	trPerf.indices += count;
+	if ( trPerfDetail ) {
+		long long t0 = Perf_Micros();
+
+		ESC_SubmitImpl( mode, pos, col, tc, vertices, count, itype, idx );
+		trPerf.submitUs += (int)( Perf_Micros() - t0 );
+	} else {
+		ESC_SubmitImpl( mode, pos, col, tc, vertices, count, itype, idx );
 	}
 }
 
@@ -526,6 +546,7 @@ static void APIENTRY esc_DrawElements( GLenum mode, GLsizei count, GLenum type, 
 	} else {
 		return;
 	}
+	trPerf.scanIdx += count;
 	ESC_Submit( mode, &esc.pos, &esc.col, esc.tc, maxIdx + 1, count, type, indices );
 }
 

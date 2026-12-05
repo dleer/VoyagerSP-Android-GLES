@@ -1277,6 +1277,7 @@ void R_Init( void ) {
 	R_InitNextFrame();
 
 	InitOpenGL();
+	TRPerf_Init();
 
 	R_InitImages();
 
@@ -1485,6 +1486,7 @@ refexport_t *GetRefAPI ( int apiVersion, refimport_t *rimp ) {
 
 	re.RequestSaveThumb = RE_RequestSaveThumb;
 	re.GetSaveThumb = RE_GetSaveThumb;
+	re.GetPerfStats = RE_GetPerfStats;
 
 #ifdef USE_FLEXIBLE_DISPLAY
 	re.ResizeWindow = GLimp_ResizeWindow;
