@@ -23,7 +23,6 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #include "q_shared.h"
 #include "qcommon.h"
-#include "perflog.h"
 #include <setjmp.h>
 #ifndef _WIN32
 #include <netinet/in.h>
@@ -2994,7 +2993,6 @@ void Com_Init( char *commandLine ) {
 
 	VM_Init();
 	SV_Init();
-	Perf_Init();
 
 	com_dedicated->modified = qfalse;
 #ifndef DEDICATED
@@ -3320,7 +3318,6 @@ void Com_Frame( void ) {
 	else
 		minMsec = 1;
 
-	Perf_Begin( PERF_WAIT );
 	do
 	{
 		if(com_sv_running->integer)
@@ -3340,9 +3337,7 @@ void Com_Frame( void ) {
 		else
 			NET_Sleep(timeVal - 1);
 	} while(Com_TimeVal(minMsec));
-	Perf_End( PERF_WAIT );
 	
-	Perf_Begin( PERF_EVENTS );
 	IN_Frame();
 
 	lastTime = com_frameTime;
@@ -3351,7 +3346,6 @@ void Com_Frame( void ) {
 	msec = com_frameTime - lastTime;
 
 	Cbuf_Execute ();
-	Perf_End( PERF_EVENTS );
 
 	if (com_altivec->modified)
 	{
@@ -3369,9 +3363,7 @@ void Com_Frame( void ) {
 		timeBeforeServer = Sys_Milliseconds ();
 	}
 
-	Perf_Begin( PERF_SERVER );
 	SV_Frame( msec );
-	Perf_End( PERF_SERVER );
 
 	// if "dedicated" has been modified, start up
 	// or shut down the client system.
@@ -3398,10 +3390,8 @@ void Com_Frame( void ) {
 	if ( com_speeds->integer ) {
 		timeBeforeEvents = Sys_Milliseconds ();
 	}
-	Perf_Begin( PERF_EVENTS );
 	Com_EventLoop();
 	Cbuf_Execute ();
-	Perf_End( PERF_EVENTS );
 
 
 	//
@@ -3411,9 +3401,7 @@ void Com_Frame( void ) {
 		timeBeforeClient = Sys_Milliseconds ();
 	}
 
-	Perf_Begin( PERF_CLIENT );
 	CL_Frame( msec );
-	Perf_End( PERF_CLIENT );
 
 	if ( com_speeds->integer ) {
 		timeAfter = Sys_Milliseconds ();
@@ -3464,8 +3452,6 @@ void Com_Frame( void ) {
 
 	Com_ReadFromPipe( );
 
-	Perf_FrameEnd();
-
 	com_frameNumber++;
 }
 
@@ -3475,8 +3461,6 @@ Com_Shutdown
 =================
 */
 void Com_Shutdown (void) {
-	Perf_Shutdown();
-
 	if (logfile) {
 		FS_FCloseFile (logfile);
 		logfile = 0;

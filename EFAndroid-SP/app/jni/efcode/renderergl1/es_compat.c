@@ -3,7 +3,6 @@ OpenGL ES 3.2 compatibility layer for the fixed-function renderergl1 front end.
 See es_compat.h.
 */
 #include "es_compat.h"
-#include "tr_perf.h"
 
 #include <SDL.h>
 #include <string.h>
@@ -563,8 +562,6 @@ static qboolean ESC_PMInit( void )
 static void ESC_PMAdvance( void )
 {
 	void *f;
-	long long t0 = Perf_Micros();
-
 	esc.pmFence[esc.pmSeg] = pFenceSync( ESC_SYNC_GPU_DONE, 0 );
 	esc.pmSeg = ( esc.pmSeg + 1 ) % ESC_PM_SEGS;
 	esc.pmVOff = esc.pmIOff = 0;
@@ -578,7 +575,6 @@ static void ESC_PMAdvance( void )
 		pDeleteSync( f );
 		esc.pmFence[esc.pmSeg] = NULL;
 	}
-	trPerf.fenceUs += (int)( Perf_Micros() - t0 );
 }
 
 typedef struct {
@@ -713,7 +709,6 @@ static qboolean ESC_SubmitPM( GLenum mode, const escArray_t *pos, const escArray
 		}
 	}
 
-	trPerf.uploadBytes += (int)( vbytes + ibytes );
 	ESC_UploadUniforms();
 	ESC_BindVao( esc.pmVao );
 	if ( idx ) {
@@ -771,7 +766,6 @@ static void ESC_SubmitImpl( GLenum mode, const escArray_t *pos, const escArray_t
 		}
 	}
 
-	trPerf.uploadBytes += (int)total;
 
 	ESC_UploadUniforms();
 
@@ -801,7 +795,6 @@ static void ESC_SubmitImpl( GLenum mode, const escArray_t *pos, const escArray_t
 		}
 		ioff = esc.iboOff;
 		esc.iboOff += ibytes;
-		trPerf.uploadBytes += (int)ibytes;
 		esBufferSubData( GL_ELEMENT_ARRAY_BUFFER, ioff, (GLsizeiptr)count * ESC_TypeSize( itype ), idx );
 		esDrawElements( mode, count, itype, (const void *)ioff );
 	} else {
@@ -812,17 +805,7 @@ static void ESC_SubmitImpl( GLenum mode, const escArray_t *pos, const escArray_t
 static void ESC_Submit( GLenum mode, const escArray_t *pos, const escArray_t *col, const escArray_t *tc,
 	int vertices, GLsizei count, GLenum itype, const void *idx )
 {
-	trPerf.draws++;
-	trPerf.verts += vertices;
-	trPerf.indices += count;
-	if ( trPerfDetail ) {
-		long long t0 = Perf_Micros();
-
-		ESC_SubmitImpl( mode, pos, col, tc, vertices, count, itype, idx );
-		trPerf.submitUs += (int)( Perf_Micros() - t0 );
-	} else {
-		ESC_SubmitImpl( mode, pos, col, tc, vertices, count, itype, idx );
-	}
+	ESC_SubmitImpl( mode, pos, col, tc, vertices, count, itype, idx );
 }
 
 static void APIENTRY esc_DrawElements( GLenum mode, GLsizei count, GLenum type, const GLvoid *indices )
@@ -845,7 +828,6 @@ static void APIENTRY esc_DrawElements( GLenum mode, GLsizei count, GLenum type, 
 	} else {
 		return;
 	}
-	trPerf.scanIdx += count;
 	ESC_Submit( mode, &esc.pos, &esc.col, esc.tc, maxIdx + 1, count, type, indices );
 }
 
@@ -1412,12 +1394,9 @@ void ESC_EndFrame( void )
 		return;
 	}
 	if ( esc.scaleOn ) {
-		long long t0 = Perf_Micros();
-
 		ESC_ScaleResolve();
 		esBindFramebuffer( GL_FRAMEBUFFER, 0 );
 		esc.scaleOn = qfalse;
-		trPerf.scaleUs += (int)( Perf_Micros() - t0 );
 	}
 	if ( esc.pm ) {
 		ESC_PMAdvance();

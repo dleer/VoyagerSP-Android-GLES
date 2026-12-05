@@ -18,7 +18,6 @@
 #include <stdarg.h>
 #include <time.h>
 #include "sp_log.h"               // logcat on Android, stderr on Linux
-#include "../efcode/qcommon/perflog.h"   // frame-time instrumentation (docs/perf-logging.md)
 
 // Save-game description typed in the EF Save menu (set by UII_SG_StoreSaveGameComment,
 // sp_ui_bridge.cpp). SP_SaveGame writes it into the COMM chunk so the Load list shows a name.
@@ -1766,14 +1765,9 @@ extern "C" void SP_DrawFrame(int serverTime, int stereo){
         g_levelTime   += SP_SV_FRAMEMSEC;
         g_cmdNum++;
         g_lastcmd.serverTime = g_levelTime;
-        Perf_Begin(PERF_SIMTICK);
         ge->ClientThink(0, &g_lastcmd);
         SP_UpdateVoiceOverride(); ge->RunFrame(g_levelTime);
-        Perf_End(PERF_SIMTICK);
-        Perf_Count(PERFC_SIMTICKS, 1);
-        Perf_Begin(PERF_SNAPSHOT);
         BuildSnapshot();
-        Perf_End(PERF_SNAPSHOT);
     }
 
     // Deferred autosave: an autosave requested during a cutscene (in_camera) was held back by SP_SaveGame so it
@@ -1794,15 +1788,5 @@ extern "C" void SP_DrawFrame(int serverTime, int stereo){
     int cgTime = g_levelTime - SP_SV_FRAMEMSEC + g_simResidual;
     if( cgTime >= g_levelTime )    cgTime = g_levelTime - 1;
     if( cgTime < g_snapBaseTime )  cgTime = g_snapBaseTime;
-    Perf_Begin(PERF_CGDRAW);
     g_vmMain(CG_DRAW_ACTIVE_FRAME, cgTime, stereo, qfalse);
-    Perf_End(PERF_CGDRAW);
-}
-
-// perflog: current map and player origin for the 1 Hz system log. Returns 1 when the SP game is running.
-extern "C" int SP_PerfInfo(float *org, char *map, int mapSize){
-    if(!g_spActive) return 0;
-    if(map && mapSize > 0){ strncpy(map, g_curMap, mapSize-1); map[mapSize-1] = 0; }
-    if(org){ org[0] = g_snap.ps.origin[0]; org[1] = g_snap.ps.origin[1]; org[2] = g_snap.ps.origin[2]; }
-    return 1;
 }

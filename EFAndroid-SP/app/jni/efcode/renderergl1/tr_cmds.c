@@ -473,10 +473,6 @@ void RE_EndFrame( int *frontEndMsec, int *backEndMsec ) {
 
 	R_IssueRenderCommands( qtrue );
 
-	trPerf.frames++;
-	trPerf.surfs += backEnd.pc.c_surfaces;
-	trPerf.shaders += backEnd.pc.c_shaders;
-
 	R_InitNextFrame();
 
 	if ( frontEndMsec ) {

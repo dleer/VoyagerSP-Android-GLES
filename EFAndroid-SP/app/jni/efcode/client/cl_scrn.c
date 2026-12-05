@@ -1111,7 +1111,6 @@ void SCR_UpdateScreen( void ) {
 		Com_Error( ERR_FATAL, "SCR_UpdateScreen: recursively called" );
 	}
 	recursive = 1;
-	Perf_Begin( PERF_SCREEN );
 
 	// If there is no VM, there are also no rendering commands issued. Stop the renderer in
 	// that case. EF1 SP: the native SP UI has NO uivm (uivm==NULL) but DOES render via SPUI_*,
@@ -1138,7 +1137,6 @@ void SCR_UpdateScreen( void ) {
 		}
 	}
 	
-	Perf_End( PERF_SCREEN );
 	recursive = 0;
 }
 

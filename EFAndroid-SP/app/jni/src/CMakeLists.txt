@@ -33,11 +33,27 @@ set(LIBMAD_SRC
   ${EF}/libmad-0.15.1b/synth.c    ${EF}/libmad-0.15.1b/timer.c
   ${EF}/libmad-0.15.1b/version.c)
 
+# 32-bit ARM tuning, selected with -DEF_ARMV7_TUNE=k1|generic (Gradle: -PtuneArmv7=...).
+#   k1      Tegra K1 / Cortex-A15 (Shield Tablet): A15 scheduling + NEON/VFPv4.
+#   generic any newer 32-bit-capable core (A17, A53/A57+ in AArch32 ...): NEON/VFPv4
+#           with neutral scheduling. Needs NEON, so it will not run on pre-A15 cores
+#           without it (e.g. Tegra 2).
+#   (unset) the NDK default, plain VFPv3-D16, for old devices and local builds.
+# All variants keep the softfp ABI, so libs built with different tunes still link.
+set(EF_ARMV7_TUNE "" CACHE STRING "armv7 tuning: k1, generic or empty")
+set(EF_ARMV7_TUNE_FLAGS "")
+if(EF_ARMV7_TUNE STREQUAL "k1")
+  set(EF_ARMV7_TUNE_FLAGS -mcpu=cortex-a15 -mfpu=neon-vfpv4)
+elseif(EF_ARMV7_TUNE STREQUAL "generic")
+  set(EF_ARMV7_TUNE_FLAGS -march=armv7-a -mtune=generic-armv7-a -mfpu=neon-vfpv4)
+elseif(NOT EF_ARMV7_TUNE STREQUAL "")
+  message(FATAL_ERROR "EF_ARMV7_TUNE must be k1, generic or empty")
+endif()
+
 set(QCOMMON_SRC
   ${EF}/qcommon/cm_load.c   ${EF}/qcommon/cm_patch.c  ${EF}/qcommon/cm_polylib.c
   ${EF}/qcommon/cm_test.c   ${EF}/qcommon/cm_trace.c
   ${EF}/qcommon/cmd.c       ${EF}/qcommon/common.c    ${EF}/qcommon/cvar.c
-  ${EF}/qcommon/perflog.c
   ${EF}/qcommon/files.c     ${EF}/qcommon/md4.c       ${EF}/qcommon/md5.c
   ${EF}/qcommon/msg.c       ${EF}/qcommon/net_chan.c  ${EF}/qcommon/net_ip.c
   ${EF}/qcommon/huffman.c   ${EF}/qcommon/q_math.c    ${EF}/qcommon/q_shared.c
@@ -200,9 +216,7 @@ target_compile_options(${EF_TARGET} PRIVATE
   # backend are murderously slow at -O0, which is the panning-lag bottleneck.
   -O2 -fomit-frame-pointer)
 if(CMAKE_ANDROID_ARCH_ABI STREQUAL "armeabi-v7a")
-  # Cortex-A15 (Tegra K1) has VFPv4 + NEON; the NDK default is plain VFPv3-D16.
-  # Same softfp calling convention, so this does not affect linking.
-  target_compile_options(${EF_TARGET} PRIVATE -mfpu=neon-vfpv4)
+  target_compile_options(${EF_TARGET} PRIVATE ${EF_ARMV7_TUNE_FLAGS})
 endif()
 
 if(EF_PLATFORM STREQUAL "android")
@@ -295,9 +309,7 @@ target_compile_options(renderer_gles3 PRIVATE
   -Werror=implicit-function-declaration
   -O2 -fomit-frame-pointer)
 if(CMAKE_ANDROID_ARCH_ABI STREQUAL "armeabi-v7a")
-  # Cortex-A15 (Tegra K1) has VFPv4 + NEON; the NDK default is plain VFPv3-D16.
-  # Same softfp calling convention, so this does not affect linking.
-  target_compile_options(renderer_gles3 PRIVATE -mfpu=neon-vfpv4)
+  target_compile_options(renderer_gles3 PRIVATE ${EF_ARMV7_TUNE_FLAGS})
 endif()
 
 if(EF_PLATFORM STREQUAL "android")

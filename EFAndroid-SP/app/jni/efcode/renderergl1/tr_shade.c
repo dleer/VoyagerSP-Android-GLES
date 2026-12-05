@@ -618,11 +618,6 @@ ComputeColors
 static void ComputeColors( shaderStage_t *pStage )
 {
 	int		i;
-	long long pt0 = 0, pt1 = 0, pt2 = 0;
-
-	if ( trPerfDetail ) {
-		pt0 = Perf_Micros();
-	}
 
 	//
 	// rgbGen
@@ -715,13 +710,6 @@ static void ComputeColors( shaderStage_t *pStage )
 			break;
 	}
 
-	if ( trPerfDetail ) {
-		pt1 = Perf_Micros();
-		if ( (unsigned)pStage->rgbGen < 12 ) {
-			trPerf.rgbUs[pStage->rgbGen] += (int)( pt1 - pt0 );
-		}
-	}
-
 	//
 	// alphaGen
 	//
@@ -804,13 +792,6 @@ static void ComputeColors( shaderStage_t *pStage )
 		break;
 	}
 
-	if ( trPerfDetail ) {
-		pt2 = Perf_Micros();
-		if ( (unsigned)pStage->alphaGen < 10 ) {
-			trPerf.alphaUs[pStage->alphaGen] += (int)( pt2 - pt1 );
-		}
-	}
-
 	//
 	// fog adjustment for colors to fade out as fog increases
 	//
@@ -832,10 +813,6 @@ static void ComputeColors( shaderStage_t *pStage )
 		}
 	}
 	
-	if ( trPerfDetail ) {
-		trPerf.fogAdjUs += (int)( Perf_Micros() - pt2 );
-	}
-
 	// if in greyscale rendering mode turn all color values into greyscale.
 	if(r_greyscale->integer)
 	{
@@ -964,16 +941,6 @@ static void ComputeTexCoords( shaderStage_t *pStage ) {
 /*
 ** RB_IterateStagesGeneric
 */
-#define PERF_TIMED( field, call ) do { \
-		if ( trPerfDetail ) { \
-			long long ptT0 = Perf_Micros(); \
-			call; \
-			trPerf.field += (int)( Perf_Micros() - ptT0 ); \
-		} else { \
-			call; \
-		} \
-	} while ( 0 )
-
 static void RB_IterateStagesGeneric( shaderCommands_t *input )
 {
 	int stage;
@@ -1003,29 +970,14 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 			overridealpha = qfalse;
 		#endif
 
-		{
-			long long ccT0 = trPerfDetail ? Perf_Micros() : 0;
-
-			ComputeColors( pStage );
-			if ( trPerfDetail ) {
-				trPerf.colorUs += (int)( Perf_Micros() - ccT0 );
-				trPerf.stages++;
-			}
-		}
+		ComputeColors( pStage );
 		
 		#ifdef ELITEFORCE
 		if(overridealpha)
 			pStage->alphaGen = oldalphaGen;
 		#endif
 		
-		{
-			long long tcT0 = trPerfDetail ? Perf_Micros() : 0;
-
-			ComputeTexCoords( pStage );
-			if ( trPerfDetail ) {
-				trPerf.tcUs += (int)( Perf_Micros() - tcT0 );
-			}
-		}
+		ComputeTexCoords( pStage );
 
 		if ( !setArraysOnce )
 		{
@@ -1038,12 +990,7 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 		//
 		if ( pStage->bundle[1].image[0] != 0 )
 		{
-			long long mtT0 = trPerfDetail ? Perf_Micros() : 0;
-
 			DrawMultitextured( input, stage );
-			if ( trPerfDetail ) {
-				trPerf.mtUs += (int)( Perf_Micros() - mtT0 );
-			}
 		}
 		else
 		{
@@ -1055,8 +1002,6 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 			//
 			// set state
 			//
-			long long stT0 = trPerfDetail ? Perf_Micros() : 0;
-
 			R_BindAnimatedImage( &pStage->bundle[0] );
 
 			#ifdef ELITEFORCE
@@ -1068,9 +1013,6 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 			else
 			#endif
 				GL_State( pStage->stateBits );
-			if ( trPerfDetail ) {
-				trPerf.stateUs += (int)( Perf_Micros() - stT0 );
-			}
 
 			//
 			// draw
@@ -1097,14 +1039,7 @@ void RB_StageIteratorGeneric( void )
 	input = &tess;
 	shader = input->shader;
 
-	if ( trPerfDetail ) {
-		long long dfT0 = Perf_Micros();
-
-		RB_DeformTessGeometry();
-		trPerf.deformUs += (int)( Perf_Micros() - dfT0 );
-	} else {
-		RB_DeformTessGeometry();
-	}
+	RB_DeformTessGeometry();
 
 	//
 	// log this call
@@ -1180,14 +1115,14 @@ void RB_StageIteratorGeneric( void )
 	//
 	if ( tess.dlightBits && tess.shader->sort <= SS_OPAQUE
 		&& !(tess.shader->surfaceFlags & (SURF_NODLIGHT | SURF_SKY) ) ) {
-		PERF_TIMED( dlightUs, ProjectDlightTexture() );
+		ProjectDlightTexture();
 	}
 
 	//
 	// now do fog
 	//
 	if ( tess.fogNum && tess.shader->fogPass ) {
-		PERF_TIMED( fogUs, RB_FogPass() );
+		RB_FogPass();
 	}
 
 	// 
@@ -1267,14 +1202,14 @@ void RB_StageIteratorVertexLitTexture( void )
 	// now do any dynamic lighting needed
 	//
 	if ( tess.dlightBits && tess.shader->sort <= SS_OPAQUE ) {
-		PERF_TIMED( dlightUs, ProjectDlightTexture() );
+		ProjectDlightTexture();
 	}
 
 	//
 	// now do fog
 	//
 	if ( tess.fogNum && tess.shader->fogPass ) {
-		PERF_TIMED( fogUs, RB_FogPass() );
+		RB_FogPass();
 	}
 
 	// 
@@ -1374,14 +1309,14 @@ void RB_StageIteratorLightmappedMultitexture( void ) {
 	// now do any dynamic lighting needed
 	//
 	if ( tess.dlightBits && tess.shader->sort <= SS_OPAQUE ) {
-		PERF_TIMED( dlightUs, ProjectDlightTexture() );
+		ProjectDlightTexture();
 	}
 
 	//
 	// now do fog
 	//
 	if ( tess.fogNum && tess.shader->fogPass ) {
-		PERF_TIMED( fogUs, RB_FogPass() );
+		RB_FogPass();
 	}
 
 	//
@@ -1396,7 +1331,7 @@ void RB_StageIteratorLightmappedMultitexture( void ) {
 /*
 ** RB_EndSurface
 */
-static void RB_EndSurfaceImpl( void ) {
+void RB_EndSurface( void ) {
 	shaderCommands_t *input;
 
 	input = &tess;
@@ -1433,19 +1368,7 @@ static void RB_EndSurfaceImpl( void ) {
 	//
 	// call off to shader specific tess end function
 	//
-	if ( trPerfDetail ) {
-		long long itT0 = Perf_Micros();
-		int *slot = tess.currentStageIteratorFunc == RB_StageIteratorGeneric ? &trPerf.itGenUs :
-			tess.currentStageIteratorFunc == RB_StageIteratorLightmappedMultitexture ? &trPerf.itLmUs :
-			tess.currentStageIteratorFunc == RB_StageIteratorVertexLitTexture ? &trPerf.itVlUs : NULL;
-
-		tess.currentStageIteratorFunc();
-		if ( slot ) {
-			*slot += (int)( Perf_Micros() - itT0 );
-		}
-	} else {
-		tess.currentStageIteratorFunc();
-	}
+	tess.currentStageIteratorFunc();
 
 	//
 	// draw debugging stuff
@@ -1460,16 +1383,5 @@ static void RB_EndSurfaceImpl( void ) {
 	tess.numIndexes = 0;
 
 	GLimp_LogComment( "----------\n" );
-}
-
-void RB_EndSurface( void ) {
-	if ( trPerfDetail ) {
-		long long t0 = Perf_Micros();
-
-		RB_EndSurfaceImpl();
-		trPerf.tessUs += (int)( Perf_Micros() - t0 );
-	} else {
-		RB_EndSurfaceImpl();
-	}
 }
 

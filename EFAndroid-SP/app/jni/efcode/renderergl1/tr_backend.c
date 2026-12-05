@@ -462,12 +462,7 @@ void RB_BeginDrawingView (void) {
 #endif
 #endif
 	}
-	{
-		long long clearT0 = Perf_Micros();
-
-		qglClear( clearBits );
-		trPerf.clearUs += (int)( Perf_Micros() - clearT0 );
-	}
+	qglClear( clearBits );
 
 	if ( ( backEnd.refdef.rdflags & RDF_HYPERSPACE ) )
 	{
@@ -690,12 +685,7 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	RB_ShadowFinish();		
 
 	// add light flares on lights that aren't obscured
-	{
-		long long flareT0 = Perf_Micros();
-
-		RB_RenderFlares();
-		trPerf.flareUs += (int)( Perf_Micros() - flareT0 );
-	}
+	RB_RenderFlares();
 }
 
 
@@ -955,7 +945,6 @@ const void	*RB_DrawBuffer( const void *data ) {
 
 	cmd = (const drawBufferCommand_t *)data;
 
-	TRPerf_GpuBegin();
 	ESC_BeginFrame();
 	qglDrawBuffer( cmd->buffer );
 
@@ -1116,13 +1105,7 @@ const void	*RB_SwapBuffers( const void *data ) {
 
 	GLimp_LogComment( "***************** RB_SwapBuffers *****************\n\n\n" );
 
-	TRPerf_GpuEnd();
-	{
-		long long swapT0 = Perf_Micros();
-
-		GLimp_EndFrame();
-		trPerf.swapUs += (int)( Perf_Micros() - swapT0 );
-	}
+	GLimp_EndFrame();
 
 	backEnd.projection2D = qfalse;
 
@@ -1136,7 +1119,6 @@ RB_ExecuteRenderCommands
 */
 void RB_ExecuteRenderCommands( const void *data ) {
 	int		t1, t2;
-	long long perfT0 = Perf_Micros();
 
 	t1 = ri.Milliseconds ();
 
@@ -1144,27 +1126,15 @@ void RB_ExecuteRenderCommands( const void *data ) {
 		data = PADP(data, sizeof(void *));
 
 		switch ( *(const int *)data ) {
-		case RC_SET_COLOR: {
-			long long cmdT0 = Perf_Micros();
-
+		case RC_SET_COLOR:
 			data = RB_SetColor( data );
-			trPerf.twoDUs += (int)( Perf_Micros() - cmdT0 );
 			break;
-		}
-		case RC_STRETCH_PIC: {
-			long long cmdT0 = Perf_Micros();
-
+		case RC_STRETCH_PIC:
 			data = RB_StretchPic( data );
-			trPerf.twoDUs += (int)( Perf_Micros() - cmdT0 );
 			break;
-		}
-		case RC_DRAW_SURFS: {
-			long long cmdT0 = Perf_Micros();
-
+		case RC_DRAW_SURFS:
 			data = RB_DrawSurfs( data );
-			trPerf.surfUs += (int)( Perf_Micros() - cmdT0 );
 			break;
-		}
 		case RC_DRAW_BUFFER:
 			data = RB_DrawBuffer( data );
 			break;
@@ -1188,7 +1158,6 @@ void RB_ExecuteRenderCommands( const void *data ) {
 			// stop rendering
 			t2 = ri.Milliseconds ();
 			backEnd.pc.msec = t2 - t1;
-			trPerf.backUs += (int)( Perf_Micros() - perfT0 );
 			return;
 		}
 	}
