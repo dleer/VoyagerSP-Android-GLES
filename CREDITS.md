@@ -42,6 +42,9 @@ idTech3 lineage, all **GPLv2**:
 - **libmad** 0.15.1b — Underbit Technologies (GPLv2) — MP3 audio decoding.
 - **zlib** — Jean-loup Gailly and Mark Adler (zlib license).
 - **libjpeg** (jpeg-8c) — the Independent JPEG Group.
+- **etcpak** — Bartosz Taudul and contributors (BSD 3-clause), used for ETC2
+  texture encoding. <https://github.com/wolfpld/etcpak> The license is in
+  `EFAndroid-SP/app/src/main/assets/licenses/etcpak.txt`.
 - **LCC** — Christopher Fraser and David Hanson — the retargetable C compiler used to build QVM bytecode
   (`efcode/tools/lcc`).
 

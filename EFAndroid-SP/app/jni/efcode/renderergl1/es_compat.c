@@ -3,8 +3,10 @@ OpenGL ES 3.2 compatibility layer for the fixed-function renderergl1 front end.
 See es_compat.h.
 */
 #include "es_compat.h"
+#include "etc2_encode.h"
 
 #include <SDL.h>
+#include <limits.h>
 #include <string.h>
 #include <math.h>
 
@@ -88,6 +90,7 @@ static struct {
 	GLuint		program;
 	GLint		uMvp, uMv, uClip, uClipOn, uTexMode0, uTexMode1, uAlphaFunc, uAlphaRef;
 	GLuint		vao, vbo, ibo;
+	qboolean	attribEnabled[4];
 	void		( APIENTRY *invalidateFb )( GLenum, GLsizei, const GLenum * );
 
 	// Persistent streaming buffers: draws append at *Off; the buffer is
@@ -433,7 +436,10 @@ static GLintptr ESC_StreamArray( int loc, const escArray_t *a, int vertices, GLi
 {
 	if ( !a->enabled || !a->ptr ) {
 		static const float defTc[4] = { 0, 0, 0, 1 };
-		esDisableVertexAttribArray( loc );
+		if ( esc.attribEnabled[loc] ) {
+			esDisableVertexAttribArray( loc );
+			esc.attribEnabled[loc] = qfalse;
+		}
 		esVertexAttrib4fv( loc, constant ? constant : defTc );
 		return off;
 	} else {
@@ -442,7 +448,10 @@ static GLintptr ESC_StreamArray( int loc, const escArray_t *a, int vertices, GLi
 		int stride = a->stride ? a->stride : elem;
 
 		esBufferSubData( GL_ARRAY_BUFFER, off, bytes, a->ptr );
-		esEnableVertexAttribArray( loc );
+		if ( !esc.attribEnabled[loc] ) {
+			esEnableVertexAttribArray( loc );
+			esc.attribEnabled[loc] = qtrue;
+		}
 		esVertexAttribPointer( loc, a->size, a->type, a->type == GL_UNSIGNED_BYTE ? GL_TRUE : GL_FALSE,
 			stride, (const void *)off );
 		return ( off + bytes + 3 ) & ~(GLintptr)3;
@@ -454,6 +463,8 @@ static GLintptr ESC_StreamArray( int loc, const escArray_t *a, int vertices, GLi
 static void ESC_Submit( GLenum mode, const escArray_t *pos, const escArray_t *col, const escArray_t *tc,
 	int vertices, GLsizei count, GLenum itype, const void *idx )
 {
+	static const escArray_t disabled = { 0 };
+	const escArray_t *activeTc[ESC_UNITS];
 	GLintptr total = 0, off = 0;
 	int u;
 
@@ -466,8 +477,9 @@ static void ESC_Submit( GLenum mode, const escArray_t *pos, const escArray_t *co
 		total += ( ESC_ArrayBytes( col, vertices ) + 3 ) & ~3;
 	}
 	for ( u = 0; u < ESC_UNITS; u++ ) {
-		if ( tc[u].enabled && tc[u].ptr ) {
-			total += ( ESC_ArrayBytes( &tc[u], vertices ) + 3 ) & ~3;
+		activeTc[u] = esc.tex2d[u] ? &tc[u] : &disabled;
+		if ( activeTc[u]->enabled && activeTc[u]->ptr ) {
+			total += ( ESC_ArrayBytes( activeTc[u], vertices ) + 3 ) & ~3;
 		}
 	}
 
@@ -484,8 +496,8 @@ static void ESC_Submit( GLenum mode, const escArray_t *pos, const escArray_t *co
 	esc.vboOff += total;
 	off = ESC_StreamArray( ESC_ATTR_POS, pos, vertices, off, NULL );
 	off = ESC_StreamArray( ESC_ATTR_COLOR, col, vertices, off, esc.color );
-	off = ESC_StreamArray( ESC_ATTR_TC0, &tc[0], vertices, off, NULL );
-	off = ESC_StreamArray( ESC_ATTR_TC1, &tc[1], vertices, off, NULL );
+	off = ESC_StreamArray( ESC_ATTR_TC0, activeTc[0], vertices, off, NULL );
+	off = ESC_StreamArray( ESC_ATTR_TC1, activeTc[1], vertices, off, NULL );
 
 	if ( idx ) {
 		GLsizeiptr ibytes = ( (GLsizeiptr)count * ESC_TypeSize( itype ) + 3 ) & ~(GLsizeiptr)3;
@@ -891,16 +903,76 @@ static void APIENTRY esc_TexParameterf( GLenum target, GLenum pname, GLfloat par
 	esTexParameterf( target, pname, param );
 }
 
-// ES 3 needs a sized internal format that matches the RGBA/UNSIGNED_BYTE data
-// renderergl1 always uploads; the GL 1.x luminance, 16-bit and S3TC upload-time
-// compressed formats are not available.
+static void ESC_ReportPendingErrors( void )
+{
+	int i;
+	GLenum error;
+
+	for ( i = 0; i < 16; i++ ) {
+		error = esGetError();
+		if ( error == GL_NO_ERROR ) return;
+		ri.Printf( PRINT_WARNING, "ES3: pending GL error 0x%x before ETC2 upload\n", error );
+	}
+	ri.Error( ERR_FATAL, "ES3: too many pending GL errors before ETC2 upload" );
+}
+
 static void APIENTRY esc_TexImage2D( GLenum target, GLint level, GLint internalFormat, GLsizei w, GLsizei h,
 	GLint border, GLenum format, GLenum type, const GLvoid *pixels )
 {
+	if ( internalFormat == GL_COMPRESSED_RGB8_ETC2 || internalFormat == GL_COMPRESSED_RGBA8_ETC2_EAC ) {
+		int alpha = internalFormat == GL_COMPRESSED_RGBA8_ETC2_EAC;
+		size_t bytes = ETC2_EncodedSize( w, h, alpha );
+		byte *compressed;
+		GLenum error;
+
+		if ( target != GL_TEXTURE_2D || border != 0 || format != GL_RGBA ||
+			type != GL_UNSIGNED_BYTE || !pixels || !bytes || bytes > INT_MAX ) {
+			ri.Error( ERR_FATAL, "ETC2: invalid texture upload at level %d", level );
+			return;
+		}
+		compressed = ri.Hunk_AllocateTempMemory( (int)bytes );
+		if ( !compressed ) {
+			ri.Error( ERR_FATAL, "ETC2: could not allocate %d bytes", (int)bytes );
+			return;
+		}
+		if ( !ETC2_Encode( pixels, w, h, alpha, compressed, bytes ) ) {
+			ri.Hunk_FreeTempMemory( compressed );
+			ri.Error( ERR_FATAL, "ETC2: failed to encode %dx%d texture", w, h );
+			return;
+		}
+		ESC_ReportPendingErrors();
+		esCompressedTexImage2D( target, level, internalFormat, w, h, border, (GLsizei)bytes, compressed );
+		ri.Hunk_FreeTempMemory( compressed );
+		error = esGetError();
+		if ( error != GL_NO_ERROR ) {
+			ri.Error( ERR_FATAL, "ETC2: upload failed at level %d (GL error 0x%x)", level, error );
+		}
+		return;
+	}
 	if ( format == GL_RGBA && type == GL_UNSIGNED_BYTE ) {
 		internalFormat = GL_RGBA8;
 	}
 	esTexImage2D( target, level, internalFormat, w, h, border, format, type, pixels );
+}
+
+qboolean ESC_HasETC2( void )
+{
+	static const byte block[16] = { 0 };
+	GLint previousTexture = 0;
+	GLuint texture = 0;
+	GLenum rgbError, rgbaError;
+
+	ESC_ReportPendingErrors();
+	esGetIntegerv( GL_TEXTURE_BINDING_2D, &previousTexture );
+	esGenTextures( 1, &texture );
+	esBindTexture( GL_TEXTURE_2D, texture );
+	esCompressedTexImage2D( GL_TEXTURE_2D, 0, GL_COMPRESSED_RGB8_ETC2, 4, 4, 0, 8, block );
+	rgbError = esGetError();
+	esCompressedTexImage2D( GL_TEXTURE_2D, 0, GL_COMPRESSED_RGBA8_ETC2_EAC, 4, 4, 0, 16, block );
+	rgbaError = esGetError();
+	esBindTexture( GL_TEXTURE_2D, (GLuint)previousTexture );
+	esDeleteTextures( 1, &texture );
+	return rgbError == GL_NO_ERROR && rgbaError == GL_NO_ERROR;
 }
 
 // ES only guarantees RGBA/UNSIGNED_BYTE reads, so RGB reads convert here.

@@ -21,6 +21,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 // tr_image.c
 #include "tr_local.h"
+#include "es_compat.h"
 
 static byte			 s_intensitytable[256];
 static unsigned char s_gammatable[256];
@@ -163,6 +164,14 @@ void R_ImageList_f( void ) {
 
 		switch(image->internalFormat)
 		{
+			case GL_COMPRESSED_RGB8_ETC2:
+				format = "ETC2 ";
+				estSize = ((image->uploadWidth + 3) / 4) * ((image->uploadHeight + 3) / 4) * 8;
+				break;
+			case GL_COMPRESSED_RGBA8_ETC2_EAC:
+				format = "ETC2A";
+				estSize = ((image->uploadWidth + 3) / 4) * ((image->uploadHeight + 3) / 4) * 16;
+				break;
 			case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT:
 				format = "sDXT1";
 				// 64 bits per 16 pixels, so 4 bits per pixel
@@ -689,7 +698,11 @@ static void Upload32( unsigned *data,
 			}
 			else
 			{
-				if ( allowCompression && glConfig.textureCompression == TC_S3TC_ARB )
+				if ( allowCompression && glConfig.textureCompression == TC_ETC2 )
+				{
+					internalFormat = GL_COMPRESSED_RGB8_ETC2;
+				}
+				else if ( allowCompression && glConfig.textureCompression == TC_S3TC_ARB )
 				{
 					internalFormat = GL_COMPRESSED_RGBA_S3TC_DXT1_EXT;
 				}
@@ -722,7 +735,11 @@ static void Upload32( unsigned *data,
 			}
 			else
 			{
-				if ( r_texturebits->integer == 16 )
+				if ( allowCompression && glConfig.textureCompression == TC_ETC2 )
+				{
+					internalFormat = GL_COMPRESSED_RGBA8_ETC2_EAC;
+				}
+				else if ( r_texturebits->integer == 16 )
 				{
 					internalFormat = GL_RGBA4;
 				}
@@ -1248,7 +1265,7 @@ void R_CreateBuiltinImages( void ) {
 
 	for(x=0;x<32;x++) {
 		// scratchimage is usually used for cinematic drawing
-		tr.scratchImage[x] = R_CreateImage("*scratch", (byte *)data, DEFAULT_SIZE, DEFAULT_SIZE, IMGTYPE_COLORALPHA, IMGFLAG_PICMIP | IMGFLAG_CLAMPTOEDGE, 0);
+		tr.scratchImage[x] = R_CreateImage("*scratch", (byte *)data, DEFAULT_SIZE, DEFAULT_SIZE, IMGTYPE_COLORALPHA, IMGFLAG_PICMIP | IMGFLAG_CLAMPTOEDGE | IMGFLAG_NO_COMPRESSION, 0);
 	}
 
 	R_CreateDlightImage();

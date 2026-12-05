@@ -13,6 +13,7 @@ emulation layer. The earlier Vulkan and hand-written GLES3 renderers were remove
   alpha test, one user clip plane). Client arrays and immediate mode are streamed
   through a VAO/VBO/IBO; QUADS become triangles, POLYGON a triangle fan.
 - `es_glimp.c`: SDL window and ES 3.2 context, `glConfig` fill, `GLimp_*` exports.
+- `etc2_encode.cpp` and `etcpak/`: software ETC2 encoding for static texture uploads.
 - `tr_init.c`/`tr_backend.c`: EF additions (`RequestSaveThumb`/`GetSaveThumb`,
   captured at swap time; negative-size `RB_StretchPic` guard).
 
@@ -23,6 +24,17 @@ emulation layer. The earlier Vulkan and hand-written GLES3 renderers were remove
 - Gamma is applied in software; hardware gamma is not available.
 - The clip plane is a per-fragment discard.
 - The Linux (Mesa ES) path is untested.
+
+## Texture compression
+
+`r_ext_compress_textures` enables ETC2 compression for eligible static textures
+after a renderer restart; it defaults to off. Opaque textures use ETC2 RGB and
+textures with alpha use ETC2 RGBA/EAC. Existing mip levels are encoded separately;
+lightmaps, cinematic scratch textures, and textures marked no-compression remain
+uncompressed. The renderer tests both compressed formats before use and falls
+back to uncompressed textures if the test fails. Encoding is lossy and happens
+during texture loading, so visual quality and loading time should be checked on
+the target device. `imagelist` identifies compressed textures as ETC2 or ETC2A.
 
 ## Validation status
 

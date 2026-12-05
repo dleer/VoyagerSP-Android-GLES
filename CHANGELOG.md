@@ -4,6 +4,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Entries describe
 changes. They are not device test results: the project's CI builds the APK but does not
 run it, and performance has not been measured on a device.
 
+## [Unreleased]
+
+- Added optional ETC2 RGB and RGBA/EAC texture compression with mipmaps and an
+  uncompressed fallback when a test upload fails. Encoding is lossy and takes place
+  when textures load; it defaults off.
+- Avoided redundant vertex attribute enable/disable calls and streaming texture
+  coordinates for disabled texture units. Added Cortex-A15 instruction scheduling
+  for Android ARMv7 without enabling K1-only instructions.
+
 ## [1.3.3] - 2026-12-04
 
 ### Added

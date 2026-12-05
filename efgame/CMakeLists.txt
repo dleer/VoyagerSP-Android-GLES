@@ -83,6 +83,10 @@ set(EF_COPTS
   -fmacro-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=/src
 )
 
+if(ANDROID AND CMAKE_ANDROID_ARCH_ABI STREQUAL "armeabi-v7a")
+  list(APPEND EF_COPTS -mtune=cortex-a15)
+endif()
+
 # Warning/error-limit flags are compiler-specific: -ferror-limit and -Wno-everything
 # are clang (what the NDK and a clang host use); GCC rejects -ferror-limit outright
 # and does not know -Wno-everything. -w is the GCC spelling of "-Wno-everything" for

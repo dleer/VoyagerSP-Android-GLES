@@ -13,9 +13,17 @@ test, one clip plane), which renders through a single ES 3.0 shader program.
 
 #include "tr_local.h"
 
+#ifndef GL_COMPRESSED_RGB8_ETC2
+#define GL_COMPRESSED_RGB8_ETC2 0x9274
+#endif
+#ifndef GL_COMPRESSED_RGBA8_ETC2_EAC
+#define GL_COMPRESSED_RGBA8_ETC2_EAC 0x9278
+#endif
+
 // Needs a current ES 3.x context. Fills every qgl* pointer renderergl1 declares.
 qboolean ESC_Init( void );
 void ESC_Shutdown( void );
 void ESC_InvalidateDepthStencil( void );
+qboolean ESC_HasETC2( void );
 
 #endif

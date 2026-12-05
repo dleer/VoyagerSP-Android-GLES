@@ -37,7 +37,7 @@ static void GLimp_ModeFromCvars( int *width, int *height, qboolean *fullscreen )
 
 static void GLimp_InitExtensions( void )
 {
-	glConfig.textureCompression = TC_NONE;	// ES has no upload-time compression
+	glConfig.textureCompression = TC_NONE;
 	glConfig.textureEnvAddAvailable = qfalse;
 	glConfig.numTextureUnits = 1;
 	textureFilterAnisotropic = qfalse;
@@ -55,6 +55,15 @@ static void GLimp_InitExtensions( void )
 	}
 
 	ri.Printf( PRINT_ALL, "Initializing OpenGL extensions\n" );
+
+	if ( r_ext_compressed_textures->integer ) {
+		if ( ESC_HasETC2() ) {
+			glConfig.textureCompression = TC_ETC2;
+			ri.Printf( PRINT_ALL, "...using ETC2 texture compression\n" );
+		} else {
+			ri.Printf( PRINT_WARNING, "...ETC2 test upload failed; using uncompressed textures\n" );
+		}
+	}
 
 	// Multitexture, texture env add and fixed 2-unit combine are provided by
 	// the shader emulation, so they do not depend on driver extensions.

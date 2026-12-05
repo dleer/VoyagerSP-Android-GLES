@@ -9,6 +9,11 @@ project(efmain C)
 
 set(EF ${CMAKE_CURRENT_SOURCE_DIR}/../efcode)
 
+if(ANDROID AND CMAKE_ANDROID_ARCH_ABI STREQUAL "armeabi-v7a")
+  # Tune scheduling without enabling K1-only instructions on other ARMv7 devices.
+  set(EF_ARM_TUNE -mtune=cortex-a15)
+endif()
+
 # ---- engine source groups (mirrors Makefile.nx SOURCEFILES, minus _nx/codecs) ----
 set(CLIENT_SRC
   ${EF}/client/cl_cgame.c   ${EF}/client/cl_cin.c     ${EF}/client/cl_console.c
@@ -121,7 +126,8 @@ target_include_directories(sp_game_bridge PRIVATE
   ${EFG}/src/client ${EFG}/src/renderer ${EFG}/src/qcommon
   ${CMAKE_CURRENT_SOURCE_DIR}/../sp)
 target_compile_options(sp_game_bridge PRIVATE
-  -include ${EFG}/android/ef_android_compat.h -fno-threadsafe-statics -fcommon -w)
+  -include ${EFG}/android/ef_android_compat.h -fno-threadsafe-statics -fcommon -w
+  ${EF_ARM_TUNE})
 target_compile_definitions(sp_game_bridge PRIVATE NDEBUG)
 
 # ---- target: libmain.so (Android) or voyagersp (Linux) — identical sources ----
@@ -197,7 +203,7 @@ target_compile_options(${EF_TARGET} PRIVATE
   # Always optimize the engine even in debug APKs: the bytecode INTERPRETER
   # (NO_VM_COMPILED runs cgame/qagame every frame), q_math and the renderer
   # backend are murderously slow at -O0, which is the panning-lag bottleneck.
-  -O2 -fomit-frame-pointer)
+  -O2 -fomit-frame-pointer ${EF_ARM_TUNE})
 
 if(EF_PLATFORM STREQUAL "android")
   find_library(GLES2_LIB GLESv2)
@@ -262,8 +268,13 @@ add_library(renderer_gles3 SHARED
   ${RENDERER_GL1_SRC}
   ${RENDERCOMMON_SRC}
   ${RENDERER_LIB_SRC}
+  ${EF}/renderergl1/etc2_encode.cpp
+  ${EF}/renderergl1/etcpak/ProcessRGB.cpp
+  ${EF}/renderergl1/etcpak/Dither.cpp
+  ${EF}/renderergl1/etcpak/Tables.cpp
   ${EF}/qcommon/puff.c      # tr_image_png.c::R_LoadPNG uses the bundled inflate
   ${JPEG_SRC})              # tr_image_jpg.c links its own jpeg decoder copy
+target_compile_features(renderer_gles3 PRIVATE cxx_std_14)
 
 if(EF_PLATFORM STREQUAL "android")
   target_include_directories(renderer_gles3 PRIVATE
@@ -286,8 +297,8 @@ target_compile_definitions(renderer_gles3 PRIVATE
 # miscompiles reads (the Q_atof white-fog bug), so make it an error.
 target_compile_options(renderer_gles3 PRIVATE
   -fno-strict-aliasing -fvisibility=hidden
-  -Werror=implicit-function-declaration
-  -O2 -fomit-frame-pointer)
+  $<$<COMPILE_LANGUAGE:C>:-Werror=implicit-function-declaration>
+  -O2 -fomit-frame-pointer ${EF_ARM_TUNE})
 
 if(EF_PLATFORM STREQUAL "android")
   # AGP packages every SHARED target of this project into lib/<abi>/.
