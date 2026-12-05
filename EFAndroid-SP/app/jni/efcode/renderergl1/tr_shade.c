@@ -1315,7 +1315,7 @@ void RB_StageIteratorLightmappedMultitexture( void ) {
 /*
 ** RB_EndSurface
 */
-void RB_EndSurface( void ) {
+static void RB_EndSurfaceImpl( void ) {
 	shaderCommands_t *input;
 
 	input = &tess;
@@ -1367,5 +1367,16 @@ void RB_EndSurface( void ) {
 	tess.numIndexes = 0;
 
 	GLimp_LogComment( "----------\n" );
+}
+
+void RB_EndSurface( void ) {
+	if ( trPerfDetail ) {
+		long long t0 = Perf_Micros();
+
+		RB_EndSurfaceImpl();
+		trPerf.tessUs += (int)( Perf_Micros() - t0 );
+	} else {
+		RB_EndSurfaceImpl();
+	}
 }
 

@@ -255,7 +255,7 @@ static qboolean filesOpened, opened_tried;
 static int ivWall[IV_MAX];
 static int ivN;
 static long long ivSum[PERF_NUM], ivSimTicks;
-static long long ivRs[16];	/* front back swap gpu gpuN draws verts idx upload scan submit surfs shaders */
+static long long ivRs[24];	/* front back swap gpu gpuN draws verts idx upload scan submit surfs shaders */
 static int ivMiss17, ivMiss25, ivMiss34;
 static int ivCpu0Khz, ivCpuMaxKhz, ivTempMax;
 static char ivMap[64];
@@ -294,7 +294,7 @@ static void Perf_OpenFiles( void )
 	static const char *cvarList[] = {
 		"com_maxfps", "r_swapInterval", "r_mode", "r_customwidth", "r_customheight", "r_picmip",
 		"r_ext_max_anisotropy", "r_dynamiclight", "cg_shadows", "r_flares", "r_fastsky",
-		"r_vertexLight", "com_busyWait", "r_perfDetail", NULL
+		"r_vertexLight", "com_busyWait", "r_perfDetail", "r_renderScale", "r_esStream", NULL
 	};
 	char stamp[32], name[96], tmp[128];
 	time_t t = time( NULL );
@@ -334,7 +334,8 @@ static void Perf_OpenFiles( void )
 		"# gpu_us is the mean of timer queries that completed this frame (they lag 1-3 frames); gpu_n is how many.\n"
 		"# swap_us is eglSwapBuffers (blocks on vsync / buffer queue). back_us includes swap_us.\n"
 		"t_ms,frame,wall_us,wait_us,events_us,server_us,client_us,screen_us,sound_us,simticks,sim_us,snap_us,cgdraw_us,"
-		"rframes,front_us,back_us,swap_us,gpu_us,gpu_n,draws,verts,idx,upload_b,scanidx,submit_us,surfs,shaders\n" );
+		"rframes,front_us,back_us,swap_us,gpu_us,gpu_n,draws,verts,idx,upload_b,scanidx,submit_us,surfs,shaders,"
+		"surf_us,twod_us,flare_us,tess_us,clear_us,fence_us,scale_us\n" );
 
 	Chan_Printf( &chSys, "t_ms,map,x,y,z,cpu0_khz,cpu1_khz,cpu2_khz,cpu3_khz,cpu0_max_khz,cluster,sample_us" );
 	for ( i = 0; i < numGpu; i++ ) {
@@ -453,6 +454,10 @@ static void Perf_Summary( long long now )
 		(double)ivRs[11] / n, (double)ivRs[12] / n,
 		ivCpu0Khz / 1000, ivCpuMaxKhz / 1000, ivTempMax, ivOrg[0], ivOrg[1], ivOrg[2] );
 
+	Com_Printf( "PERF   back avg_ms: surf3d=%.1f 2d=%.1f flare=%.1f clear=%.1f tess=%.1f submit=%.1f fence=%.1f scale=%.1f\n",
+		ivRs[13] / 1000.0 / n, ivRs[14] / 1000.0 / n, ivRs[15] / 1000.0 / n, ivRs[17] / 1000.0 / n,
+		ivRs[16] / 1000.0 / n, ivRs[10] / 1000.0 / n, ivRs[18] / 1000.0 / n, ivRs[19] / 1000.0 / n );
+
 	ivN = 0;
 	ivMiss17 = ivMiss25 = ivMiss34 = 0;
 	ivSimTicks = 0;
@@ -502,14 +507,15 @@ void Perf_FrameEnd( void )
 
 	if ( perf_level >= 2 && chFrames.fp ) {
 		int n = snprintf( line, sizeof( line ),
-			"%lld,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+			"%lld,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
 			( now - sessionStart ) / 1000, frameNo, wall,
 			phaseAcc[PERF_WAIT], phaseAcc[PERF_EVENTS], phaseAcc[PERF_SERVER], phaseAcc[PERF_CLIENT],
 			phaseAcc[PERF_SCREEN], phaseAcc[PERF_SOUND], simTicks, phaseAcc[PERF_SIMTICK],
 			phaseAcc[PERF_SNAPSHOT], phaseAcc[PERF_CGDRAW],
 			rs.frames, rs.frontUs, rs.backUs, rs.swapUs,
 			rs.gpuCount ? rs.gpuUs / rs.gpuCount : -1, rs.gpuCount,
-			rs.draws, rs.verts, rs.indices, rs.uploadBytes, rs.scanIdx, rs.submitUs, rs.surfs, rs.shaders );
+			rs.draws, rs.verts, rs.indices, rs.uploadBytes, rs.scanIdx, rs.submitUs, rs.surfs, rs.shaders,
+			rs.surfUs, rs.twoDUs, rs.flareUs, rs.tessUs, rs.clearUs, rs.fenceUs, rs.scaleUs );
 		if ( n > (int)sizeof( line ) - 1 ) {
 			n = sizeof( line ) - 1;
 		}
@@ -535,6 +541,9 @@ void Perf_FrameEnd( void )
 	ivRs[6] += rs.verts;    ivRs[7] += rs.indices;  ivRs[8] += rs.uploadBytes;
 	ivRs[9] += rs.scanIdx;  ivRs[10] += rs.submitUs; ivRs[11] += rs.surfs;
 	ivRs[12] += rs.shaders;
+	ivRs[13] += rs.surfUs;  ivRs[14] += rs.twoDUs;  ivRs[15] += rs.flareUs;
+	ivRs[16] += rs.tessUs;  ivRs[17] += rs.clearUs; ivRs[18] += rs.fenceUs;
+	ivRs[19] += rs.scaleUs;
 
 	interval = com_perflogInterval ? com_perflogInterval->integer : 5;
 	if ( interval < 1 ) {

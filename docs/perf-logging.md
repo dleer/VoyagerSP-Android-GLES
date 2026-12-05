@@ -73,3 +73,20 @@ column per thermal zone (millidegrees C).
   temperatures in the sys CSV against `wall_us` over time.
 * **Compat-layer cost:** compare `upload_b`, `scanidx` and `draws` between fast and
   slow scenes; run once with `r_perfDetail 1` to get `submit_us`.
+
+## Added columns (frames CSV)
+
+`surf_us` all 3D drawing (RC_DRAW_SURFS; contains flare, clear and tess), `twod_us` 2D/UI,
+`flare_us` RB_RenderFlares, `tess_us` RB_EndSurface (only with `r_perfDetail 1`),
+`clear_us` per-view glClear, `fence_us` wait for the GPU to release a streaming-buffer segment,
+`scale_us` CPU time issuing the render-scale stretch. `back_us - surf_us - twod_us` is the
+remaining back-end time (buffer setup, thumbnails, etc.).
+
+## New cvars
+
+- `r_esStream` (latched, default 2): 0 orphan buffers every draw (old behaviour), 1 ring buffers with
+  glBufferSubData, 2 persistently mapped interleaved buffers via GL_EXT_buffer_storage (falls back to 1).
+- `r_renderScale` (default 1, range 0.35-1): draws into a smaller offscreen target and stretches it to the
+  screen at swap. If frame/GPU time drops sharply at 0.67-0.75 the heavy scenes are fill-bound. The whole
+  frame, including HUD, is scaled.
+- Flare depth reads now return "far" (GL_DEPTH_COMPONENT readback is invalid in ES 3.0).

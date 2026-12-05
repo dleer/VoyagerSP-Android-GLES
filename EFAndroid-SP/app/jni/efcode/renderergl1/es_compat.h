@@ -17,5 +17,7 @@ test, one clip plane), which renders through a single ES 3.0 shader program.
 qboolean ESC_Init( void );
 void ESC_Shutdown( void );
 void ESC_InvalidateDepthStencil( void );
+void ESC_BeginFrame( void );	// start of a frame: bind the render-scale target if enabled
+void ESC_EndFrame( void );	// before the swap: stretch the render-scale target, advance streaming buffers
 
 #endif

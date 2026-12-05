@@ -58,6 +58,13 @@ typedef struct {
 	int submitUs;		/* time inside the compat-layer submit (only when r_perfDetail 1) */
 	int surfs;			/* backEnd.pc.c_surfaces */
 	int shaders;		/* backEnd.pc.c_shaders */
+	int surfUs;			/* RC_DRAW_SURFS: all 3D drawing (contains tessUs, flareUs, clearUs) */
+	int twoDUs;			/* RC_STRETCH_PIC + RC_SET_COLOR: 2D / UI drawing */
+	int flareUs;		/* RB_RenderFlares */
+	int tessUs;			/* RB_EndSurface: shader stage CPU work + draws (only with r_perfDetail 1) */
+	int clearUs;		/* the per-view glClear */
+	int fenceUs;		/* waiting for the GPU to release a streaming-buffer segment */
+	int scaleUs;		/* CPU time issuing the render-scale stretch */
 } perfRenderStats_t;
 
 extern int perf_level;	/* com_perflog: 0 off, 1 logcat summaries, 2 summaries + CSV files */

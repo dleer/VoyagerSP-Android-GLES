@@ -462,7 +462,12 @@ void RB_BeginDrawingView (void) {
 #endif
 #endif
 	}
-	qglClear( clearBits );
+	{
+		long long clearT0 = Perf_Micros();
+
+		qglClear( clearBits );
+		trPerf.clearUs += (int)( Perf_Micros() - clearT0 );
+	}
 
 	if ( ( backEnd.refdef.rdflags & RDF_HYPERSPACE ) )
 	{
@@ -685,7 +690,12 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	RB_ShadowFinish();		
 
 	// add light flares on lights that aren't obscured
-	RB_RenderFlares();
+	{
+		long long flareT0 = Perf_Micros();
+
+		RB_RenderFlares();
+		trPerf.flareUs += (int)( Perf_Micros() - flareT0 );
+	}
 }
 
 
@@ -946,6 +956,7 @@ const void	*RB_DrawBuffer( const void *data ) {
 	cmd = (const drawBufferCommand_t *)data;
 
 	TRPerf_GpuBegin();
+	ESC_BeginFrame();
 	qglDrawBuffer( cmd->buffer );
 
 	// clear screen for debugging
@@ -1100,6 +1111,7 @@ const void	*RB_SwapBuffers( const void *data ) {
 
 	RB_CaptureSaveThumb();
 
+	ESC_EndFrame();
 	ESC_InvalidateDepthStencil();
 
 	GLimp_LogComment( "***************** RB_SwapBuffers *****************\n\n\n" );
@@ -1132,15 +1144,27 @@ void RB_ExecuteRenderCommands( const void *data ) {
 		data = PADP(data, sizeof(void *));
 
 		switch ( *(const int *)data ) {
-		case RC_SET_COLOR:
+		case RC_SET_COLOR: {
+			long long cmdT0 = Perf_Micros();
+
 			data = RB_SetColor( data );
+			trPerf.twoDUs += (int)( Perf_Micros() - cmdT0 );
 			break;
-		case RC_STRETCH_PIC:
+		}
+		case RC_STRETCH_PIC: {
+			long long cmdT0 = Perf_Micros();
+
 			data = RB_StretchPic( data );
+			trPerf.twoDUs += (int)( Perf_Micros() - cmdT0 );
 			break;
-		case RC_DRAW_SURFS:
+		}
+		case RC_DRAW_SURFS: {
+			long long cmdT0 = Perf_Micros();
+
 			data = RB_DrawSurfs( data );
+			trPerf.surfUs += (int)( Perf_Micros() - cmdT0 );
 			break;
+		}
 		case RC_DRAW_BUFFER:
 			data = RB_DrawBuffer( data );
 			break;
