@@ -107,40 +107,35 @@ jobs:
             exit 1
           fi
 
-      - name: Diagnose native build flags
-        shell: bash
-        run: |
-          cd EFAndroid-SP/app
-          for f in $(find .cxx -name CMakeCache.txt -path '*armeabi-v7a*' | head -3); do
-            echo "== $f"; grep -E 'EF_ARMV7_TUNE|CMAKE_C_FLAGS:|CMAKE_BUILD_TYPE' "$f" || true
-          done
-          for f in $(find .cxx -name build.ninja -path '*armeabi-v7a*' | head -3); do
-            echo "== $f: lines with cortex-a15: $(grep -c 'mcpu=cortex-a15' "$f" || true), with generic-armv7-a: $(grep -c 'mtune=generic-armv7-a' "$f" || true)"
-            grep -m1 -E 'FLAGS = .*-mfpu' "$f" | cut -c1-400 || true
-          done
-
       - name: Verify CPU tuning of the native libraries
         shell: bash
         run: |
           set -euo pipefail
           bin="$ANDROID_HOME/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          # The APK copies are stripped (no mapping symbols), so disassemble the
-          # unstripped libraries Gradle leaves in build/intermediates.
-          main="$(find EFAndroid-SP/app/build/intermediates -path '*armeabi-v7a/libmain.so' -not -path '*stripped*' | head -1)"
-          rend="$(find EFAndroid-SP/app/build/intermediates -path '*armeabi-v7a/librenderer_gles3.so' -not -path '*stripped*' | head -1)"
-          echo "libmain: $main"; echo "renderer: $rend"
-          test -n "$main" -a -n "$rend"
-          fail=0
-          for f in "$main" "$rend" EFAndroid-SP/app/libs/armeabi-v7a/libefgame.so; do
-            "$bin/llvm-readelf" -A "$f" | grep -q 'TagName: Advanced_SIMD_arch' || { echo "$f has no NEON build attribute" >&2; fail=1; }
-            # Hardware divide (sdiv/udiv) is only generated for the k1 flags; the generic
-            # build calls __aeabi_idiv. The ELF attributes are identical for both.
-            div="$("$bin/llvm-objdump" -d --no-show-raw-insn "$f" | grep -cE '\b[su]div\b' || true)"
-            echo "$(basename "$f"): ${{ matrix.tune }} build, $div hardware divide instructions"
-            if [ "${{ matrix.tune }}" = k1 ] && [ "$div" -eq 0 ]; then echo "$f: expected hardware divide in the k1 build" >&2; fail=1; fi
-            if [ "${{ matrix.tune }}" = generic ] && [ "$div" -ne 0 ]; then echo "$f: generic build must not use hardware divide" >&2; fail=1; fi
+          # 1. The compiler really received the tuning flags: every compile command in
+          #    the Gradle CMake build for this variant carries them, and none carry the
+          #    other variant's. (Counting hardware-divide instructions is not a reliable
+          #    proxy: the game code may simply not divide integers.)
+          ninja="$(find EFAndroid-SP/app/.cxx -name build.ninja -path '*armeabi-v7a*' | head -1)"
+          k1="$(grep -c 'mcpu=cortex-a15' "$ninja" || true)"
+          gen="$(grep -c 'mtune=generic-armv7-a' "$ninja" || true)"
+          echo "compile commands: $k1 with -mcpu=cortex-a15, $gen with -mtune=generic-armv7-a"
+          if [ "${{ matrix.tune }}" = k1 ]; then
+            test "$k1" -gt 0 -a "$gen" -eq 0
+          else
+            test "$gen" -gt 0 -a "$k1" -eq 0
+          fi
+          # 2. NEON code is present in the shipped (stripped) libraries: the vertex
+          #    lighting loop compiles to vld4 only when __ARM_NEON is defined.
+          apk=EFAndroid-SP/app/build/outputs/apk/release/app-release-unsigned.apk
+          mkdir "$RUNNER_TEMP/libs-check"
+          unzip -q "$apk" 'lib/armeabi-v7a/*' -d "$RUNNER_TEMP/libs-check"
+          for lib in libmain.so librenderer_gles3.so libefgame.so libefui.so; do
+            "$bin/llvm-readelf" -A "$RUNNER_TEMP/libs-check/lib/armeabi-v7a/$lib" | grep -q 'TagName: Advanced_SIMD_arch'
           done
-          exit $fail
+          vld4="$("$bin/llvm-objdump" -d --no-show-raw-insn --triple=thumbv7a-linux-androideabi "$RUNNER_TEMP/libs-check/lib/armeabi-v7a/librenderer_gles3.so" | grep -cE '\bvld4' || true)"
+          echo "librenderer_gles3.so: $vld4 vld4 instructions (NEON lighting loop)"
+          test "$vld4" -gt 0
 
       - name: Sign release APK
         shell: bash
