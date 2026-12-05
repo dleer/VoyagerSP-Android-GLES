@@ -41,14 +41,20 @@ set(LIBMAD_SRC
 #   (unset) the NDK default, plain VFPv3-D16, for old devices and local builds.
 # All variants keep the softfp ABI, so libs built with different tunes still link.
 set(EF_ARMV7_TUNE "" CACHE STRING "armv7 tuning: k1, generic or empty")
+if(EF_ARMV7_TUNE STREQUAL "" AND DEFINED ENV{EF_ARMV7_TUNE})
+  set(EF_ARMV7_TUNE "$ENV{EF_ARMV7_TUNE}")  # CI sets this; Gradle passes it through to CMake
+endif()
 set(EF_ARMV7_TUNE_FLAGS "")
 if(EF_ARMV7_TUNE STREQUAL "k1")
-  set(EF_ARMV7_TUNE_FLAGS -mcpu=cortex-a15 -mfpu=neon-vfpv4)
+  # -mhwdiv is explicit: with the NDK's own -march=armv7-a on the command line, clang
+  # takes the divide extension from -march and would not emit sdiv/udiv on its own.
+  set(EF_ARMV7_TUNE_FLAGS -mcpu=cortex-a15 -mfpu=neon-vfpv4 -mhwdiv=arm,thumb)
 elseif(EF_ARMV7_TUNE STREQUAL "generic")
   set(EF_ARMV7_TUNE_FLAGS -march=armv7-a -mtune=generic-armv7-a -mfpu=neon-vfpv4)
 elseif(NOT EF_ARMV7_TUNE STREQUAL "")
   message(FATAL_ERROR "EF_ARMV7_TUNE must be k1, generic or empty")
 endif()
+message(STATUS "EF_ARMV7_TUNE='${EF_ARMV7_TUNE}' flags: ${EF_ARMV7_TUNE_FLAGS}")
 
 set(QCOMMON_SRC
   ${EF}/qcommon/cm_load.c   ${EF}/qcommon/cm_patch.c  ${EF}/qcommon/cm_polylib.c

@@ -80,8 +80,8 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/25.1.8937393/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24 \
             -DANDROID_STL=c++_shared \
-            "-DCMAKE_C_FLAGS=${{ matrix.tune == 'k1' && '-mcpu=cortex-a15 -mfpu=neon-vfpv4' || '-march=armv7-a -mtune=generic-armv7-a -mfpu=neon-vfpv4' }}" \
-            "-DCMAKE_CXX_FLAGS=${{ matrix.tune == 'k1' && '-mcpu=cortex-a15 -mfpu=neon-vfpv4' || '-march=armv7-a -mtune=generic-armv7-a -mfpu=neon-vfpv4' }}"
+            "-DCMAKE_C_FLAGS=${{ matrix.tune == 'k1' && '-mcpu=cortex-a15 -mfpu=neon-vfpv4 -mhwdiv=arm,thumb' || '-march=armv7-a -mtune=generic-armv7-a -mfpu=neon-vfpv4' }}" \
+            "-DCMAKE_CXX_FLAGS=${{ matrix.tune == 'k1' && '-mcpu=cortex-a15 -mfpu=neon-vfpv4 -mhwdiv=arm,thumb' || '-march=armv7-a -mtune=generic-armv7-a -mfpu=neon-vfpv4' }}"
           cmake --build "$RUNNER_TEMP/efgame-armv7" --target efgame efui
           mkdir -p EFAndroid-SP/app/libs/armeabi-v7a
           cp "$RUNNER_TEMP/efgame-armv7/libefgame.so" \
@@ -89,6 +89,8 @@ jobs:
 
       - name: Build unsigned release APK
         working-directory: EFAndroid-SP
+        env:
+          EF_ARMV7_TUNE: ${{ matrix.tune }}
         run: bash gradlew :app:assembleRelease -PtargetArmv7Only=true -PtuneArmv7=${{ matrix.tune }} --no-daemon
 
       - name: Verify native libraries
