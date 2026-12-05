@@ -39,6 +39,14 @@ set(EF_PLATFORM "${EF_PLATFORM}" CACHE STRING "Target platform: android | linux"
 set_property(CACHE EF_PLATFORM PROPERTY STRINGS android linux)
 message(STATUS "EF_PLATFORM = ${EF_PLATFORM} (renderer: OpenGL ES 3.x)")
 
+option(EF_K1_OPTIMIZED "Generate Cortex-A15 K1-specific ARMv7 code" OFF)
+if(EF_K1_OPTIMIZED)
+  if(NOT ANDROID OR NOT CMAKE_ANDROID_ARCH_ABI STREQUAL "armeabi-v7a")
+    message(FATAL_ERROR "EF_K1_OPTIMIZED requires Android armeabi-v7a")
+  endif()
+  add_compile_options(-mcpu=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp)
+endif()
+
 # Align shared-lib segments to 16 KB so the app is compatible with Android 15+
 # 16 KB page-size devices (NDK 25 defaults to 4 KB). Android-only: on the
 # desktop the page size is the host's own.

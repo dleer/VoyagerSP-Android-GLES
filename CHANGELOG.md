@@ -6,6 +6,9 @@ run it, and performance has not been measured on a device.
 
 ## [Unreleased]
 
+- Added a separately named, manually selected Shield Tablet K1 ARMv7 build with
+  Cortex-A15, NEON/VFPv4 and softfp compiler settings. The generic build remains
+  the default; no device performance improvement has been established.
 - Added optional ETC2 RGB and RGBA/EAC texture compression with mipmaps and an
   uncompressed fallback when a test upload fails. Encoding is lossy and takes place
   when textures load; it defaults off.

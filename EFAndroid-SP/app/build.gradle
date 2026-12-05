@@ -1,5 +1,10 @@
 apply plugin: 'com.android.application'
 
+def k1Optimized = project.findProperty('k1Optimized') == 'true'
+if (k1Optimized && project.findProperty('targetArmv7Only') != 'true') {
+    throw new GradleException('k1Optimized requires -PtargetArmv7Only=true')
+}
+
 android {
     namespace "org.libsdl.app"
     compileSdk 35
@@ -14,6 +19,7 @@ android {
         externalNativeBuild {
             cmake {
                 arguments "-DANDROID_STL=c++_shared"
+                arguments "-DEF_K1_OPTIMIZED=${k1Optimized ? 'ON' : 'OFF'}"
                 // Both ABIs ship a JIT: vm_armv7l.c (armeabi-v7a, SUSE) and
                 // vm_aarch64.c (arm64-v8a, Quake3e-derived). 64-bit devices
                 // prefer the arm64 libs and now run the game VMs at native

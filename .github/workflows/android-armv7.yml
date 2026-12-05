@@ -2,6 +2,14 @@ name: Android ARMv7
 
 on:
   workflow_dispatch:
+    inputs:
+      build_target:
+        description: Android ARMv7 target
+        type: choice
+        options:
+          - generic
+          - k1
+        default: generic
 
 permissions:
   contents: read
@@ -14,6 +22,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      BUILD_TARGET: ${{ inputs.build_target }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
@@ -26,6 +36,18 @@ jobs:
           log-accepted-android-sdk-licenses: 'false'
       - name: Install Android build tools
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;25.1.8937393" "cmake;3.31.5"
+
+      - name: Select build target
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$BUILD_TARGET" in
+            generic) echo "K1_OPTIMIZED=OFF" >> "$GITHUB_ENV"
+                     echo "APK_NAME=voyagersp-armv7" >> "$GITHUB_ENV" ;;
+            k1)      echo "K1_OPTIMIZED=ON" >> "$GITHUB_ENV"
+                     echo "APK_NAME=voyagersp-k1-armv7" >> "$GITHUB_ENV" ;;
+            *)       echo "Unsupported build target: $BUILD_TARGET" >&2; exit 1 ;;
+          esac
 
       - name: Build ARMv7 FFmpeg
         shell: bash
@@ -40,6 +62,10 @@ jobs:
           ndk="$ANDROID_HOME/ndk/25.1.8937393"
           toolchain="$ndk/toolchains/llvm/prebuilt/linux-x86_64"
           prefix="$RUNNER_TEMP/ffmpeg-armv7"
+          cpu_flags=()
+          if [[ "$K1_OPTIMIZED" == ON ]]; then
+            cpu_flags=(--extra-cflags="-mcpu=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp")
+          fi
           ./configure \
             --prefix="$prefix" --target-os=android --arch=arm --cpu=armv7-a \
             --enable-cross-compile --sysroot="$toolchain/sysroot" \
@@ -51,7 +77,7 @@ jobs:
             --disable-postproc --disable-avfilter --disable-filters --disable-autodetect \
             --disable-debug --disable-shared --enable-static \
             --enable-demuxer=bink --enable-decoder="$FFMPEG_CODECS" \
-            --enable-protocol=file --enable-swscale --enable-swresample
+            --enable-protocol=file --enable-swscale --enable-swresample "${cpu_flags[@]}"
           make -j"$(nproc)"
           make install
           mkdir -p "$GITHUB_WORKSPACE/EFAndroid-SP/app/jni/ffmpeg/lib"
@@ -67,7 +93,8 @@ jobs:
           cmake -S efgame -B "$RUNNER_TEMP/efgame-armv7" -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/25.1.8937393/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24 \
-            -DANDROID_STL=c++_shared
+            -DANDROID_STL=c++_shared -DEF_K1_OPTIMIZED="$K1_OPTIMIZED" \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
           cmake --build "$RUNNER_TEMP/efgame-armv7" --target efgame efui
           mkdir -p EFAndroid-SP/app/libs/armeabi-v7a
           cp "$RUNNER_TEMP/efgame-armv7/libefgame.so" \
@@ -75,7 +102,41 @@ jobs:
 
       - name: Build unsigned release APK
         working-directory: EFAndroid-SP
-        run: bash gradlew :app:assembleRelease -PtargetArmv7Only=true --no-daemon
+        run: |
+          args=()
+          if [[ "$K1_OPTIMIZED" == ON ]]; then args+=(-Pk1Optimized=true); fi
+          bash gradlew :app:assembleRelease -PtargetArmv7Only=true "${args[@]}" --no-daemon
+
+      - name: Check K1 compiler flags
+        if: inputs.build_target == 'k1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, pathlib
+
+          flags = ("-mcpu=cortex-a15", "-mfpu=neon-vfpv4", "-mfloat-abi=softfp")
+          game = pathlib.Path(os.environ["RUNNER_TEMP"]) / "efgame-armv7" / "compile_commands.json"
+          app_databases = list(pathlib.Path("EFAndroid-SP/app/.cxx").rglob("compile_commands.json"))
+          if not app_databases:
+              raise SystemExit("No Android app compile_commands.json found")
+          sources = {
+              "game": (game, "g_main.cpp"),
+              "UI": (game, "ui_video.cpp"),
+              "engine": (None, "cl_main.c"),
+              "renderer": (None, "es_compat.c"),
+              "SDL": (None, "SDL.c"),
+          }
+          databases = [game] + app_databases
+          entries = [(db, entry) for db in databases for entry in json.loads(db.read_text())]
+          for name, (database, filename) in sources.items():
+              matches = [entry for db, entry in entries if (database is None or db == database)
+                         and pathlib.Path(entry["file"]).name == filename]
+              if not matches or not all(all(flag in entry.get("command", "") for flag in flags)
+                                        for entry in matches):
+                  raise SystemExit(f"K1 flags missing from {name}: {filename}")
+              print(f"{name}: verified Cortex-A15, NEON/VFPv4 and softfp flags")
+          PY
 
       - name: Verify native libraries
         shell: bash
@@ -107,12 +168,12 @@ jobs:
           apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$apksigner" sign --ks "$keystore" --ks-key-alias voyagersp \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEYSTORE_PASSWORD \
-            --out "$RUNNER_TEMP/voyagersp-armv7.apk" \
+            --out "$RUNNER_TEMP/$APK_NAME.apk" \
             EFAndroid-SP/app/build/outputs/apk/release/app-release-unsigned.apk
-          "$apksigner" verify --verbose --min-sdk-version 24 "$RUNNER_TEMP/voyagersp-armv7.apk"
+          "$apksigner" verify --verbose --min-sdk-version 24 "$RUNNER_TEMP/$APK_NAME.apk"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: voyagersp-armv7
-          path: ${{ runner.temp }}/voyagersp-armv7.apk
+          name: ${{ env.APK_NAME }}
+          path: ${{ runner.temp }}/${{ env.APK_NAME }}.apk
           if-no-files-found: error

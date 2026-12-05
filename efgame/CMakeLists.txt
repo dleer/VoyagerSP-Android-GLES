@@ -46,6 +46,14 @@ set(EF_PLATFORM "${EF_PLATFORM}" CACHE STRING "Target platform: android | linux"
 set_property(CACHE EF_PLATFORM PROPERTY STRINGS android linux)
 message(STATUS "efgame: EF_PLATFORM = ${EF_PLATFORM}")
 
+option(EF_K1_OPTIMIZED "Generate Cortex-A15 K1-specific ARMv7 code" OFF)
+if(EF_K1_OPTIMIZED)
+  if(NOT ANDROID OR NOT CMAKE_ANDROID_ARCH_ABI STREQUAL "armeabi-v7a")
+    message(FATAL_ERROR "EF_K1_OPTIMIZED requires Android armeabi-v7a")
+  endif()
+  add_compile_options(-mcpu=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp)
+endif()
+
 set(CMAKE_CXX_STANDARD 17)         # speedrun/ uses std::filesystem
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 

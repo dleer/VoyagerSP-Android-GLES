@@ -69,6 +69,13 @@ and `ANDROID_KEYSTORE_PASSWORD`; the key alias is `voyagersp` and the key and ke
 the same password. The workflow verifies the signature and that the APK contains only
 `armeabi-v7a` libraries.
 
+For the Shield Tablet or Shield Tablet K1, choose `k1` when dispatching the workflow
+to produce the separately named `voyagersp-k1-armv7` artifact. This build targets
+the Cortex-A15 with NEON/VFPv4 and hardware integer division and is not suitable
+for arbitrary ARMv7 devices. The default `generic` build remains available. Both
+APKs use the same application ID and signing key, so installing one replaces the
+other. These compiler choices do not establish an in-game speedup.
+
 Tool versions used by the workflow: NDK `25.1.8937393`, CMake `3.31.5`, JDK 21,
 platform `android-35`, build-tools `35.0.0`. Engine sources live in
 `EFAndroid-SP/app/jni/efcode/`; the single-player game/UI modules live in `efgame/`.
