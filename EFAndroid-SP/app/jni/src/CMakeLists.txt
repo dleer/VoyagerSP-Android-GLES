@@ -46,7 +46,10 @@ if(EF_ARMV7_TUNE STREQUAL "" AND DEFINED ENV{EF_ARMV7_TUNE})
 endif()
 set(EF_ARMV7_TUNE_FLAGS "")
 if(EF_ARMV7_TUNE STREQUAL "k1")
-  set(EF_ARMV7_TUNE_FLAGS -mcpu=cortex-a15 -mfpu=neon-vfpv4)
+  # -mhwdiv is explicit: the NDK always passes -march=armv7-a first and its clang 14
+  # does not take the divide extension from -mcpu in that case (verified by counting
+  # sdiv/udiv in the built libraries, see the CI "Verify CPU tuning" step).
+  set(EF_ARMV7_TUNE_FLAGS -mcpu=cortex-a15 -mfpu=neon-vfpv4 -mhwdiv=arm,thumb)
 elseif(EF_ARMV7_TUNE STREQUAL "generic")
   set(EF_ARMV7_TUNE_FLAGS -march=armv7-a -mtune=generic-armv7-a -mfpu=neon-vfpv4)
 elseif(NOT EF_ARMV7_TUNE STREQUAL "")

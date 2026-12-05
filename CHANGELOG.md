@@ -19,7 +19,7 @@ frame-time logging run on a Shield Tablet by the maintainer over the borg1/borg2
 - Cvar `r_renderScale` (default 1 = off, 0.35 to 1): draws into a smaller offscreen target
   and stretches it to the screen at swap. The HUD is scaled with the rest of the frame.
 - Two 32-bit builds from the `Android ARMv7` workflow, selected with `-PtuneArmv7`:
-  `k1` (`-mcpu=cortex-a15 -mfpu=neon-vfpv4`, for the Shield Tablet) and `generic`
+  `k1` (`-mcpu=cortex-a15 -mfpu=neon-vfpv4 -mhwdiv=arm,thumb`, for the Shield Tablet) and `generic`
   (`-march=armv7-a -mfpu=neon-vfpv4`, for newer cores). Both need NEON/VFPv4. The build
   without the property keeps the NDK default.
 
