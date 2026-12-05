@@ -169,6 +169,7 @@ Apply the sections that match the diff. Each item needs human or device judgment
 
 ### Build
 - Target `armeabi-v7a` with `-mcpu=cortex-a15 -mfloat-abi=softfp` (`knowledge`). For a K1-only build add `-mfpu=neon-vfpv4`. The two flags do different jobs: `-mfpu=neon-vfpv4` gives `vfma` (14 to 29% faster on float kernels) and `-mcpu=cortex-a15` gives `sdiv` (7.7x on integer divide). Either alone leaves the other benefit out. That code faults on devices without VFPv4 or IDIV, so keep it in a K1 variant or select the library at runtime. Check the disassembly for `vfma` and `sdiv` before claiming a benefit.
+- This repo's builds: the `Android ARMv7` workflow produces a `k1` variant (`-mcpu=cortex-a15 -mfpu=neon-vfpv4 -mhwdiv=arm,thumb`) and a `generic` variant for newer cores (see README, "Build"). `-mhwdiv` is explicit because the NDK passes `-march=armv7-a` first and its clang 14 did not enable hardware divide from `-mcpu` alone in that case (`unverified` as the cause; the explicit flag is what CI builds). The code-level NEON path in `RB_CalcDiffuseColor` is guarded by `__ARM_NEON`, so builds without `-PtuneArmv7` keep the scalar loop.
 - NEON is optional on the A15 and confirmed on the K1 series. Detect it at runtime (NDK `cpufeatures` or `/proc/cpuinfo`) and keep a scalar fallback. NEON was 3 to 5x faster than scalar VFP on float loops.
 - To help auto-vectorization, use `__restrict` and trip counts that are multiples of four or eight; read the compiler's vectorization report.
 

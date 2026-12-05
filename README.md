@@ -62,12 +62,44 @@ The manual push target (e.g. over adb) is
 Builds are done by GitHub Actions; no local Android build environment is assumed.
 
 The manually dispatched **Android ARMv7** workflow (`.github/workflows/android-armv7.yml`)
-builds FFmpeg and the game/UI modules, runs `assembleRelease -PtargetArmv7Only=true`
-(non-debuggable, unsigned), signs the APK with `apksigner`, and uploads it as the
-`voyagersp-armv7` artifact. Signing uses the repository secrets `ANDROID_KEYSTORE_BASE64`
-and `ANDROID_KEYSTORE_PASSWORD`; the key alias is `voyagersp` and the key and keystore use
-the same password. The workflow verifies the signature and that the APK contains only
-`armeabi-v7a` libraries.
+builds two 32-bit variants in parallel. For each it builds FFmpeg and the game/UI modules,
+runs `assembleRelease -PtargetArmv7Only=true -PtuneArmv7=<variant>` (non-debuggable,
+unsigned), signs the APK with `apksigner`, and uploads it as an artifact:
+
+| Variant | Artifact | Compiler flags (on top of `-O2`) | For |
+|---|---|---|---|
+| `k1` | `voyagersp-armv7-k1` | `-mcpu=cortex-a15 -mfpu=neon-vfpv4 -mhwdiv=arm,thumb` | NVIDIA Shield Tablet (Tegra K1, Cortex-A15) |
+| `generic` | `voyagersp-armv7-generic` | `-march=armv7-a -mtune=generic-armv7-a -mfpu=neon-vfpv4` | newer 32-bit-capable cores |
+
+Both need NEON/VFPv4 and use the softfp ABI. A local build without `-PtuneArmv7` (CMake
+option `EF_ARMV7_TUNE`) keeps the NDK default (VFPv3-D16, no NEON). The tuning lives in
+`EFAndroid-SP/app/jni/src/CMakeLists.txt`; the game/UI modules get the same flags from the
+workflow.
+
+Signing uses the repository secrets `ANDROID_KEYSTORE_BASE64` and
+`ANDROID_KEYSTORE_PASSWORD`; the key alias is `voyagersp` and the key and keystore use the
+same password. The workflow verifies the signature, that the APK contains only
+`armeabi-v7a` libraries, that each variant's compile commands carry its own CPU flags, and
+that the NEON code is in the shipped renderer library.
+
+**Releases.** Run the workflow from `main` with the `release_tag` input (for example
+`v1.4.0`). After both variants pass, a `release` job publishes a GitHub release with
+`VoyagerSP-<version>-armv7-k1.apk` and `VoyagerSP-<version>-armv7-generic.apk`; the notes
+are the matching `CHANGELOG.md` section. Both APKs share one signing key, so they update
+each other in place. Bump `versionCode`/`versionName` in `EFAndroid-SP/app/build.gradle`
+and add the changelog entry first.
+
+## Performance cvars
+
+Set in the console or `autoexec.cfg`. The two latched ones need a restart.
+
+| Cvar | Default | Effect |
+|---|---|---|
+| `r_esStream` (latched) | `2` | ES shim vertex streaming: `0` orphan buffers every draw, `1` ring buffers with `glBufferSubData`, `2` persistently mapped interleaved buffers (`GL_EXT_buffer_storage`, falls back to `1`). |
+| `r_renderScale` | `1` | `0.35`–`1`; below `0.99` the frame is drawn into a smaller target and stretched to the screen at swap (HUD included). Useful to test whether a scene is fill-bound. |
+| `r_flares` | engine default | Flares are the most expensive optional effect on the tablet; see [docs/performance-notes.md](docs/performance-notes.md). |
+
+Measurements and the remaining hotspots are in [docs/performance-notes.md](docs/performance-notes.md).
 
 Tool versions used by the workflow: NDK `25.1.8937393`, CMake `3.31.5`, JDK 21,
 platform `android-35`, build-tools `35.0.0`. Engine sources live in
