@@ -109,17 +109,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          readelf="$ANDROID_HOME/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          bin="$ANDROID_HOME/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin"
           apk=EFAndroid-SP/app/build/outputs/apk/release/app-release-unsigned.apk
           mkdir "$RUNNER_TEMP/libs-check"
           unzip -q "$apk" 'lib/armeabi-v7a/*' -d "$RUNNER_TEMP/libs-check"
           for lib in libmain.so librenderer_gles3.so libefgame.so libefui.so; do
-            attrs="$("$readelf" -A "$RUNNER_TEMP/libs-check/lib/armeabi-v7a/$lib")"
-            echo "== $lib"; echo "$attrs" | grep -E "TagName:" | tr -s ' ' | tr '\n' ' ' || true; echo
-            echo "$attrs" | grep -q 'TagName: Advanced_SIMD_arch' || { echo "$lib has no NEON build attribute" >&2; exit 1; }
-            if [ "${{ matrix.tune }}" = k1 ]; then
-              # -mcpu=cortex-a15 adds the integer-divide extension that plain armv7-a lacks.
-              echo "$attrs" | grep -q 'TagName: DIV_use' || { echo "$lib was not built with -mcpu=cortex-a15" >&2; exit 1; }
+            f="$RUNNER_TEMP/libs-check/lib/armeabi-v7a/$lib"
+            "$bin/llvm-readelf" -A "$f" | grep -q 'TagName: Advanced_SIMD_arch' || { echo "$lib has no NEON build attribute" >&2; exit 1; }
+            # Hardware divide (sdiv/udiv) is only generated for -mcpu=cortex-a15; the
+            # generic build calls __aeabi_idiv instead. The ELF attributes are the
+            # same for both, so count the instructions.
+            div="$("$bin/llvm-objdump" -d --no-show-raw-insn "$f" | grep -cE '\b[su]div\b' || true)"
+            echo "$lib: ${{ matrix.tune }} build, $div hardware divide instructions"
+            if [ "${{ matrix.tune }}" = k1 ] && [ "$lib" != libefui.so ] && [ "$div" -eq 0 ]; then
+              echo "$lib was not built with -mcpu=cortex-a15" >&2; exit 1
+            fi
+            if [ "${{ matrix.tune }}" = generic ] && [ "$div" -ne 0 ]; then
+              echo "$lib uses divide instructions but the generic build must not" >&2; exit 1
             fi
           done
 
