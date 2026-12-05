@@ -77,6 +77,9 @@ typedef struct {
 	int dlightUs;		/* ProjectDlightTexture (includes its draws) */
 	int fogUs;			/* RB_FogPass (includes its draws) */
 	int stages;			/* shader stages drawn */
+	int rgbUs[12];		/* ComputeColors time by rgbGen (colorGen_t order, r_perfDetail 1) */
+	int alphaUs[10];	/* ... by alphaGen (alphaGen_t order) */
+	int fogAdjUs;		/* ... fog colour adjustment */
 } perfRenderStats_t;
 
 extern int perf_level;	/* com_perflog: 0 off, 1 logcat summaries, 2 summaries + CSV files */

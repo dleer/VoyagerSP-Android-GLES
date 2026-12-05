@@ -199,6 +199,11 @@ target_compile_options(${EF_TARGET} PRIVATE
   # (NO_VM_COMPILED runs cgame/qagame every frame), q_math and the renderer
   # backend are murderously slow at -O0, which is the panning-lag bottleneck.
   -O2 -fomit-frame-pointer)
+if(CMAKE_ANDROID_ARCH_ABI STREQUAL "armeabi-v7a")
+  # Cortex-A15 (Tegra K1) has VFPv4 + NEON; the NDK default is plain VFPv3-D16.
+  # Same softfp calling convention, so this does not affect linking.
+  target_compile_options(${EF_TARGET} PRIVATE -mfpu=neon-vfpv4)
+endif()
 
 if(EF_PLATFORM STREQUAL "android")
   find_library(GLES2_LIB GLESv2)
@@ -289,6 +294,11 @@ target_compile_options(renderer_gles3 PRIVATE
   -fno-strict-aliasing -fvisibility=hidden
   -Werror=implicit-function-declaration
   -O2 -fomit-frame-pointer)
+if(CMAKE_ANDROID_ARCH_ABI STREQUAL "armeabi-v7a")
+  # Cortex-A15 (Tegra K1) has VFPv4 + NEON; the NDK default is plain VFPv3-D16.
+  # Same softfp calling convention, so this does not affect linking.
+  target_compile_options(renderer_gles3 PRIVATE -mfpu=neon-vfpv4)
+endif()
 
 if(EF_PLATFORM STREQUAL "android")
   # AGP packages every SHARED target of this project into lib/<abi>/.

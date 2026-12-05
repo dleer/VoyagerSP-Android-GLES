@@ -121,7 +121,7 @@ static void Chan_Append( perfChan_t *c, const char *s, int n )
 static void Chan_Printf( perfChan_t *c, const char *fmt, ... ) __attribute__ ( ( format( printf, 2, 3 ) ) );
 static void Chan_Printf( perfChan_t *c, const char *fmt, ... )
 {
-	char line[1024];
+	char line[4096];
 	va_list ap;
 	int n;
 
@@ -336,7 +336,9 @@ static void Perf_OpenFiles( void )
 		"t_ms,frame,wall_us,wait_us,events_us,server_us,client_us,screen_us,sound_us,simticks,sim_us,snap_us,cgdraw_us,"
 		"rframes,front_us,back_us,swap_us,gpu_us,gpu_n,draws,verts,idx,upload_b,scanidx,submit_us,surfs,shaders,"
 		"surf_us,twod_us,flare_us,tess_us,clear_us,fence_us,scale_us,"
-		"it_gen_us,it_lm_us,it_vl_us,deform_us,color_us,tc_us,state_us,mt_us,dlight_us,fog_us,stages\n" );
+		"it_gen_us,it_lm_us,it_vl_us,deform_us,color_us,tc_us,state_us,mt_us,dlight_us,fog_us,stages,"
+		"rgb_bad,rgb_idlight,rgb_ident,rgb_ent,rgb_1ment,rgb_exactvtx,rgb_vtx,rgb_1mvtx,rgb_wave,rgb_diffuse,rgb_fog,rgb_const,"
+		"a_ident,a_skip,a_ent,a_1ment,a_vtx,a_1mvtx,a_spec,a_wave,a_portal,a_const,fogadj_us\n" );
 
 	Chan_Printf( &chSys, "t_ms,map,x,y,z,cpu0_khz,cpu1_khz,cpu2_khz,cpu3_khz,cpu0_max_khz,cluster,sample_us" );
 	for ( i = 0; i < numGpu; i++ ) {
@@ -480,7 +482,7 @@ void Perf_FrameEnd( void )
 	perfRenderStats_t rs;
 	int wall, i, interval;
 	int simTicks;
-	char line[512];
+	char line[1024];
 
 	perf_level = com_perflog ? com_perflog->integer : 0;
 	if ( perf_level <= 0 ) {
@@ -525,6 +527,17 @@ void Perf_FrameEnd( void )
 			rs.draws, rs.verts, rs.indices, rs.uploadBytes, rs.scanIdx, rs.submitUs, rs.surfs, rs.shaders,
 			rs.surfUs, rs.twoDUs, rs.flareUs, rs.tessUs, rs.clearUs, rs.fenceUs, rs.scaleUs,
 			rs.itGenUs, rs.itLmUs, rs.itVlUs, rs.deformUs, rs.colorUs, rs.tcUs, rs.stateUs, rs.mtUs, rs.dlightUs, rs.fogUs, rs.stages );
+		{
+			int k;
+
+			for ( k = 0; k < 12 && n < (int)sizeof( line ) - 16; k++ ) {
+				n += snprintf( line + n - 1, sizeof( line ) - n + 1, ",%d\n", rs.rgbUs[k] ) - 1;
+			}
+			for ( k = 0; k < 10 && n < (int)sizeof( line ) - 16; k++ ) {
+				n += snprintf( line + n - 1, sizeof( line ) - n + 1, ",%d\n", rs.alphaUs[k] ) - 1;
+			}
+			n += snprintf( line + n - 1, sizeof( line ) - n + 1, ",%d\n", rs.fogAdjUs ) - 1;
+		}
 		if ( n > (int)sizeof( line ) - 1 ) {
 			n = sizeof( line ) - 1;
 		}

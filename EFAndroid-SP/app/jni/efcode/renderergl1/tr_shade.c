@@ -612,6 +612,11 @@ ComputeColors
 static void ComputeColors( shaderStage_t *pStage )
 {
 	int		i;
+	long long pt0 = 0, pt1 = 0, pt2 = 0;
+
+	if ( trPerfDetail ) {
+		pt0 = Perf_Micros();
+	}
 
 	//
 	// rgbGen
@@ -692,6 +697,13 @@ static void ComputeColors( shaderStage_t *pStage )
 		case CGEN_ONE_MINUS_ENTITY:
 			RB_CalcColorFromOneMinusEntity( ( unsigned char * ) tess.svars.colors );
 			break;
+	}
+
+	if ( trPerfDetail ) {
+		pt1 = Perf_Micros();
+		if ( (unsigned)pStage->rgbGen < 12 ) {
+			trPerf.rgbUs[pStage->rgbGen] += (int)( pt1 - pt0 );
+		}
 	}
 
 	//
@@ -776,6 +788,13 @@ static void ComputeColors( shaderStage_t *pStage )
 		break;
 	}
 
+	if ( trPerfDetail ) {
+		pt2 = Perf_Micros();
+		if ( (unsigned)pStage->alphaGen < 10 ) {
+			trPerf.alphaUs[pStage->alphaGen] += (int)( pt2 - pt1 );
+		}
+	}
+
 	//
 	// fog adjustment for colors to fade out as fog increases
 	//
@@ -797,6 +816,10 @@ static void ComputeColors( shaderStage_t *pStage )
 		}
 	}
 	
+	if ( trPerfDetail ) {
+		trPerf.fogAdjUs += (int)( Perf_Micros() - pt2 );
+	}
+
 	// if in greyscale rendering mode turn all color values into greyscale.
 	if(r_greyscale->integer)
 	{
