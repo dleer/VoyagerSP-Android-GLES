@@ -90,3 +90,11 @@ remaining back-end time (buffer setup, thumbnails, etc.).
   screen at swap. If frame/GPU time drops sharply at 0.67-0.75 the heavy scenes are fill-bound. The whole
   frame, including HUD, is scaled.
 - Flare depth reads now return "far" (GL_DEPTH_COMPONENT readback is invalid in ES 3.0).
+
+## Tess breakdown columns (only filled with `r_perfDetail 1`)
+
+`it_gen_us`, `it_lm_us`, `it_vl_us`: total time in the generic, lightmapped-multitexture and vertex-lit
+stage iterators (include their draw submits). Inside the generic iterator: `deform_us`, `color_us`,
+`tc_us`, `state_us` (bind + GL_State, single-texture stages), `mt_us` (multitexture stage incl. submit),
+`dlight_us` and `fog_us` (extra passes incl. their draws). `stages` is shader stages drawn.
+The console summary prints a "PERF tess" line with the same averages.

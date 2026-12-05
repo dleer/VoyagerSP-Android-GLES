@@ -925,6 +925,16 @@ static void ComputeTexCoords( shaderStage_t *pStage ) {
 /*
 ** RB_IterateStagesGeneric
 */
+#define PERF_TIMED( field, call ) do { \
+		if ( trPerfDetail ) { \
+			long long ptT0 = Perf_Micros(); \
+			call; \
+			trPerf.field += (int)( Perf_Micros() - ptT0 ); \
+		} else { \
+			call; \
+		} \
+	} while ( 0 )
+
 static void RB_IterateStagesGeneric( shaderCommands_t *input )
 {
 	int stage;
@@ -954,14 +964,29 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 			overridealpha = qfalse;
 		#endif
 
-		ComputeColors( pStage );
+		{
+			long long ccT0 = trPerfDetail ? Perf_Micros() : 0;
+
+			ComputeColors( pStage );
+			if ( trPerfDetail ) {
+				trPerf.colorUs += (int)( Perf_Micros() - ccT0 );
+				trPerf.stages++;
+			}
+		}
 		
 		#ifdef ELITEFORCE
 		if(overridealpha)
 			pStage->alphaGen = oldalphaGen;
 		#endif
 		
-		ComputeTexCoords( pStage );
+		{
+			long long tcT0 = trPerfDetail ? Perf_Micros() : 0;
+
+			ComputeTexCoords( pStage );
+			if ( trPerfDetail ) {
+				trPerf.tcUs += (int)( Perf_Micros() - tcT0 );
+			}
+		}
 
 		if ( !setArraysOnce )
 		{
@@ -974,7 +999,12 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 		//
 		if ( pStage->bundle[1].image[0] != 0 )
 		{
+			long long mtT0 = trPerfDetail ? Perf_Micros() : 0;
+
 			DrawMultitextured( input, stage );
+			if ( trPerfDetail ) {
+				trPerf.mtUs += (int)( Perf_Micros() - mtT0 );
+			}
 		}
 		else
 		{
@@ -986,6 +1016,8 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 			//
 			// set state
 			//
+			long long stT0 = trPerfDetail ? Perf_Micros() : 0;
+
 			R_BindAnimatedImage( &pStage->bundle[0] );
 
 			#ifdef ELITEFORCE
@@ -997,6 +1029,9 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 			else
 			#endif
 				GL_State( pStage->stateBits );
+			if ( trPerfDetail ) {
+				trPerf.stateUs += (int)( Perf_Micros() - stT0 );
+			}
 
 			//
 			// draw
@@ -1023,7 +1058,14 @@ void RB_StageIteratorGeneric( void )
 	input = &tess;
 	shader = input->shader;
 
-	RB_DeformTessGeometry();
+	if ( trPerfDetail ) {
+		long long dfT0 = Perf_Micros();
+
+		RB_DeformTessGeometry();
+		trPerf.deformUs += (int)( Perf_Micros() - dfT0 );
+	} else {
+		RB_DeformTessGeometry();
+	}
 
 	//
 	// log this call
@@ -1099,14 +1141,14 @@ void RB_StageIteratorGeneric( void )
 	//
 	if ( tess.dlightBits && tess.shader->sort <= SS_OPAQUE
 		&& !(tess.shader->surfaceFlags & (SURF_NODLIGHT | SURF_SKY) ) ) {
-		ProjectDlightTexture();
+		PERF_TIMED( dlightUs, ProjectDlightTexture() );
 	}
 
 	//
 	// now do fog
 	//
 	if ( tess.fogNum && tess.shader->fogPass ) {
-		RB_FogPass();
+		PERF_TIMED( fogUs, RB_FogPass() );
 	}
 
 	// 
@@ -1186,14 +1228,14 @@ void RB_StageIteratorVertexLitTexture( void )
 	// now do any dynamic lighting needed
 	//
 	if ( tess.dlightBits && tess.shader->sort <= SS_OPAQUE ) {
-		ProjectDlightTexture();
+		PERF_TIMED( dlightUs, ProjectDlightTexture() );
 	}
 
 	//
 	// now do fog
 	//
 	if ( tess.fogNum && tess.shader->fogPass ) {
-		RB_FogPass();
+		PERF_TIMED( fogUs, RB_FogPass() );
 	}
 
 	// 
@@ -1293,14 +1335,14 @@ void RB_StageIteratorLightmappedMultitexture( void ) {
 	// now do any dynamic lighting needed
 	//
 	if ( tess.dlightBits && tess.shader->sort <= SS_OPAQUE ) {
-		ProjectDlightTexture();
+		PERF_TIMED( dlightUs, ProjectDlightTexture() );
 	}
 
 	//
 	// now do fog
 	//
 	if ( tess.fogNum && tess.shader->fogPass ) {
-		RB_FogPass();
+		PERF_TIMED( fogUs, RB_FogPass() );
 	}
 
 	//
@@ -1352,7 +1394,19 @@ static void RB_EndSurfaceImpl( void ) {
 	//
 	// call off to shader specific tess end function
 	//
-	tess.currentStageIteratorFunc();
+	if ( trPerfDetail ) {
+		long long itT0 = Perf_Micros();
+		int *slot = tess.currentStageIteratorFunc == RB_StageIteratorGeneric ? &trPerf.itGenUs :
+			tess.currentStageIteratorFunc == RB_StageIteratorLightmappedMultitexture ? &trPerf.itLmUs :
+			tess.currentStageIteratorFunc == RB_StageIteratorVertexLitTexture ? &trPerf.itVlUs : NULL;
+
+		tess.currentStageIteratorFunc();
+		if ( slot ) {
+			*slot += (int)( Perf_Micros() - itT0 );
+		}
+	} else {
+		tess.currentStageIteratorFunc();
+	}
 
 	//
 	// draw debugging stuff

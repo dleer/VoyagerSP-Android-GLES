@@ -65,6 +65,18 @@ typedef struct {
 	int clearUs;		/* the per-view glClear */
 	int fenceUs;		/* waiting for the GPU to release a streaming-buffer segment */
 	int scaleUs;		/* CPU time issuing the render-scale stretch */
+	/* r_perfDetail 1 only: where tessUs goes (iterator totals include submit) */
+	int itGenUs;		/* RB_StageIteratorGeneric */
+	int itLmUs;			/* RB_StageIteratorLightmappedMultitexture */
+	int itVlUs;			/* RB_StageIteratorVertexLitTexture */
+	int deformUs;		/* RB_DeformTessGeometry */
+	int colorUs;		/* ComputeColors */
+	int tcUs;			/* ComputeTexCoords */
+	int stateUs;		/* texture bind + GL_State in single-texture stages */
+	int mtUs;			/* DrawMultitextured (includes submit) */
+	int dlightUs;		/* ProjectDlightTexture (includes its draws) */
+	int fogUs;			/* RB_FogPass (includes its draws) */
+	int stages;			/* shader stages drawn */
 } perfRenderStats_t;
 
 extern int perf_level;	/* com_perflog: 0 off, 1 logcat summaries, 2 summaries + CSV files */
