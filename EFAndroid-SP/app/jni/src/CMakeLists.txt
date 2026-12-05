@@ -46,9 +46,7 @@ if(EF_ARMV7_TUNE STREQUAL "" AND DEFINED ENV{EF_ARMV7_TUNE})
 endif()
 set(EF_ARMV7_TUNE_FLAGS "")
 if(EF_ARMV7_TUNE STREQUAL "k1")
-  # -mhwdiv is explicit: with the NDK's own -march=armv7-a on the command line, clang
-  # takes the divide extension from -march and would not emit sdiv/udiv on its own.
-  set(EF_ARMV7_TUNE_FLAGS -mcpu=cortex-a15 -mfpu=neon-vfpv4 -mhwdiv=arm,thumb)
+  set(EF_ARMV7_TUNE_FLAGS -mcpu=cortex-a15 -mfpu=neon-vfpv4)
 elseif(EF_ARMV7_TUNE STREQUAL "generic")
   set(EF_ARMV7_TUNE_FLAGS -march=armv7-a -mtune=generic-armv7-a -mfpu=neon-vfpv4)
 elseif(NOT EF_ARMV7_TUNE STREQUAL "")

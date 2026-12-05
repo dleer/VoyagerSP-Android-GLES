@@ -80,8 +80,8 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/25.1.8937393/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24 \
             -DANDROID_STL=c++_shared \
-            "-DCMAKE_C_FLAGS=${{ matrix.tune == 'k1' && '-mcpu=cortex-a15 -mfpu=neon-vfpv4 -mhwdiv=arm,thumb' || '-march=armv7-a -mtune=generic-armv7-a -mfpu=neon-vfpv4' }}" \
-            "-DCMAKE_CXX_FLAGS=${{ matrix.tune == 'k1' && '-mcpu=cortex-a15 -mfpu=neon-vfpv4 -mhwdiv=arm,thumb' || '-march=armv7-a -mtune=generic-armv7-a -mfpu=neon-vfpv4' }}"
+            "-DCMAKE_C_FLAGS=${{ matrix.tune == 'k1' && '-mcpu=cortex-a15 -mfpu=neon-vfpv4' || '-march=armv7-a -mtune=generic-armv7-a -mfpu=neon-vfpv4' }}" \
+            "-DCMAKE_CXX_FLAGS=${{ matrix.tune == 'k1' && '-mcpu=cortex-a15 -mfpu=neon-vfpv4' || '-march=armv7-a -mtune=generic-armv7-a -mfpu=neon-vfpv4' }}"
           cmake --build "$RUNNER_TEMP/efgame-armv7" --target efgame efui
           mkdir -p EFAndroid-SP/app/libs/armeabi-v7a
           cp "$RUNNER_TEMP/efgame-armv7/libefgame.so" \
@@ -120,8 +120,9 @@ jobs:
             "$bin/llvm-readelf" -A "$f" | grep -q 'TagName: Advanced_SIMD_arch' || { echo "$lib has no NEON build attribute" >&2; exit 1; }
             # Hardware divide (sdiv/udiv) is only generated for -mcpu=cortex-a15; the
             # generic build calls __aeabi_idiv instead. The ELF attributes are the
-            # same for both, so count the instructions.
-            div="$("$bin/llvm-objdump" -d --no-show-raw-insn "$f" | grep -cE '\b[su]div\b' || true)"
+            # same for both, so count the instructions. The libs are stripped, so force the
+            # Thumb-2 decoder (there are no mapping symbols to pick it).
+            div="$("$bin/llvm-objdump" -d --no-show-raw-insn --triple=thumbv7a-linux-androideabi "$f" | grep -cE '\b[su]div\b' || true)"
             echo "$lib: ${{ matrix.tune }} build, $div hardware divide instructions"
             if [ "${{ matrix.tune }}" = k1 ] && [ "$lib" != libefui.so ] && [ "$div" -eq 0 ]; then
               echo "$lib was not built with -mcpu=cortex-a15" >&2; exit 1
