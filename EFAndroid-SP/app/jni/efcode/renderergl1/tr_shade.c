@@ -307,6 +307,11 @@ static void DrawNormals (shaderCommands_t *input) {
 	qglDepthRange( 0, 1 );
 }
 
+static color4ub_t		diffCache[SHADER_MAX_VERTEXES];
+static qboolean			diffCacheValid;
+static int				diffCacheVerts;
+static trRefEntity_t	*diffCacheEnt;
+
 /*
 ==============
 RB_BeginSurface
@@ -317,6 +322,7 @@ to overflow.
 ==============
 */
 void RB_BeginSurface( shader_t *shader, int fogNum ) {
+	diffCacheValid = qfalse;
 
 	shader_t *state = (shader->remappedShader) ? shader->remappedShader : shader;
 
@@ -631,7 +637,17 @@ static void ComputeColors( shaderStage_t *pStage )
 			Com_Memset( tess.svars.colors, tr.identityLightByte, tess.numVertexes * 4 );
 			break;
 		case CGEN_LIGHTING_DIFFUSE:
-			RB_CalcDiffuseColor( ( unsigned char * ) tess.svars.colors );
+			// Every stage of a surface lights the same vertices with the same entity,
+			// so compute it once and copy it for later stages.
+			if ( diffCacheValid && diffCacheVerts == tess.numVertexes && diffCacheEnt == backEnd.currentEntity ) {
+				Com_Memcpy( tess.svars.colors, diffCache, tess.numVertexes * 4 );
+			} else {
+				RB_CalcDiffuseColor( ( unsigned char * ) tess.svars.colors );
+				Com_Memcpy( diffCache, tess.svars.colors, tess.numVertexes * 4 );
+				diffCacheValid = qtrue;
+				diffCacheVerts = tess.numVertexes;
+				diffCacheEnt = backEnd.currentEntity;
+			}
 			break;
 		case CGEN_EXACT_VERTEX:
 			Com_Memcpy( tess.svars.colors, tess.vertexColors, tess.numVertexes * sizeof( tess.vertexColors[0] ) );

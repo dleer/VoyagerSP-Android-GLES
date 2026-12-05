@@ -1090,6 +1090,10 @@ void RB_CalcSpecularAlpha( unsigned char *alphas ) {
 **
 ** The basic vertex lighting calc
 */
+#if defined( __ARM_NEON )
+#include <arm_neon.h>
+#endif
+
 static void RB_CalcDiffuseColor_scalar( unsigned char *colors )
 {
 	int				i, j;
@@ -1111,25 +1115,55 @@ static void RB_CalcDiffuseColor_scalar( unsigned char *colors )
 	normal = tess.normal[0];
 
 	numVertexes = tess.numVertexes;
-	for (i = 0 ; i < numVertexes ; i++, v += 4, normal += 4) {
-		incoming = DotProduct (normal, lightDir);
+	i = 0;
+
+#if defined( __ARM_NEON )
+	{
+		// Four vertices per iteration. tess.normal is vec4-strided, so vld4 splits
+		// it straight into x/y/z/pad lanes. Results are rounded to nearest like the
+		// scalar path (all inputs are non-negative).
+		const float32x4_t lx = vdupq_n_f32( lightDir[0] ), ly = vdupq_n_f32( lightDir[1] ), lz = vdupq_n_f32( lightDir[2] );
+		const float32x4_t ar = vdupq_n_f32( ambientLight[0] + 0.5f ), ag = vdupq_n_f32( ambientLight[1] + 0.5f ), ab = vdupq_n_f32( ambientLight[2] + 0.5f );
+		const float32x4_t dr = vdupq_n_f32( directedLight[0] ), dg = vdupq_n_f32( directedLight[1] ), db = vdupq_n_f32( directedLight[2] );
+		const float32x4_t cap = vdupq_n_f32( 255.0f );
+		const uint32x4_t amb = vdupq_n_u32( (unsigned int)ambientLightInt );
+		const uint32x4_t alpha = vdupq_n_u32( 0xff000000u );
+
+		for ( ; i + 4 <= numVertexes; i += 4 ) {
+			float32x4x4_t n = vld4q_f32( normal + i * 4 );
+			float32x4_t inc = vmlaq_f32( vmlaq_f32( vmulq_f32( n.val[0], lx ), n.val[1], ly ), n.val[2], lz );
+			uint32x4_t lit = vcgtq_f32( inc, vdupq_n_f32( 0.0f ) );
+			uint32x4_t r = vcvtq_u32_f32( vminq_f32( vmlaq_f32( ar, inc, dr ), cap ) );
+			uint32x4_t g = vcvtq_u32_f32( vminq_f32( vmlaq_f32( ag, inc, dg ), cap ) );
+			uint32x4_t b = vcvtq_u32_f32( vminq_f32( vmlaq_f32( ab, inc, db ), cap ) );
+			uint32x4_t packed = vorrq_u32( vorrq_u32( r, vshlq_n_u32( g, 8 ) ), vorrq_u32( vshlq_n_u32( b, 16 ), alpha ) );
+
+			vst1q_u32( (uint32_t *)( colors + i * 4 ), vbslq_u32( lit, packed, amb ) );
+		}
+	}
+#endif
+
+	for ( ; i < numVertexes ; i++ ) {
+		const float *nrm = normal + i * 4;
+
+		incoming = DotProduct( nrm, lightDir );
 		if ( incoming <= 0 ) {
 			*(int *)&colors[i*4] = ambientLightInt;
 			continue;
 		} 
-		j = ri.ftol(ambientLight[0] + incoming * directedLight[0]);
+		j = (int)( ambientLight[0] + incoming * directedLight[0] + 0.5f );
 		if ( j > 255 ) {
 			j = 255;
 		}
 		colors[i*4+0] = j;
 
-		j = ri.ftol(ambientLight[1] + incoming * directedLight[1]);
+		j = (int)( ambientLight[1] + incoming * directedLight[1] + 0.5f );
 		if ( j > 255 ) {
 			j = 255;
 		}
 		colors[i*4+1] = j;
 
-		j = ri.ftol(ambientLight[2] + incoming * directedLight[2]);
+		j = (int)( ambientLight[2] + incoming * directedLight[2] + 0.5f );
 		if ( j > 255 ) {
 			j = 255;
 		}
@@ -1137,6 +1171,7 @@ static void RB_CalcDiffuseColor_scalar( unsigned char *colors )
 
 		colors[i*4+3] = 255;
 	}
+	(void)v;
 }
 
 void RB_CalcDiffuseColor( unsigned char *colors )
