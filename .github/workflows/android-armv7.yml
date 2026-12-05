@@ -107,6 +107,18 @@ jobs:
             exit 1
           fi
 
+      - name: Diagnose native build flags
+        shell: bash
+        run: |
+          cd EFAndroid-SP/app
+          for f in $(find .cxx -name CMakeCache.txt -path '*armeabi-v7a*' | head -3); do
+            echo "== $f"; grep -E 'EF_ARMV7_TUNE|CMAKE_C_FLAGS:|CMAKE_BUILD_TYPE' "$f" || true
+          done
+          for f in $(find .cxx -name build.ninja -path '*armeabi-v7a*' | head -3); do
+            echo "== $f: lines with cortex-a15: $(grep -c 'mcpu=cortex-a15' "$f" || true), with generic-armv7-a: $(grep -c 'mtune=generic-armv7-a' "$f" || true)"
+            grep -m1 -E 'FLAGS = .*-mfpu' "$f" | cut -c1-400 || true
+          done
+
       - name: Verify CPU tuning of the native libraries
         shell: bash
         run: |
