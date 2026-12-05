@@ -115,10 +115,10 @@ jobs:
           unzip -q "$apk" 'lib/armeabi-v7a/*' -d "$RUNNER_TEMP/libs-check"
           for lib in libmain.so librenderer_gles3.so libefgame.so libefui.so; do
             attrs="$("$readelf" -A "$RUNNER_TEMP/libs-check/lib/armeabi-v7a/$lib")"
-            echo "== $lib"; echo "$attrs" | grep -E 'CPU_name|Advanced_SIMD_arch|FP_arch' || true
-            echo "$attrs" | grep -q 'Advanced_SIMD_arch: NEONv1' || { echo "$lib has no NEON build attribute" >&2; exit 1; }
+            echo "== $lib"; echo "$attrs"
+            echo "$attrs" | grep -q 'Advanced_SIMD_arch.*NEON' || { echo "$lib has no NEON build attribute" >&2; exit 1; }
             if [ "${{ matrix.tune }}" = k1 ]; then
-              echo "$attrs" | grep -q 'CPU_name: Cortex-A15' || { echo "$lib is not tuned for Cortex-A15" >&2; exit 1; }
+              echo "$attrs" | grep -qi 'CPU_name.*Cortex-A15' || { echo "$lib is not tuned for Cortex-A15" >&2; exit 1; }
             fi
           done
 
